@@ -7,7 +7,7 @@ const SESS = { adm: { token: 'tok-adm', user: 'boss', is_admin: true }, usr: { t
 const nameOf = (pg) => pg.locator('.item .name').evaluate(e => e.firstChild.textContent);
 (async () => {
   const dsm = http.createServer((q, s) => { const m = /id=([^;]+)/.exec(q.headers.cookie || ''); const x = m && SESS[m[1]]; const ok = x && q.headers['x-syno-token'] === x.token;
-    s.setHeader('Content-Type', 'application/json'); if (q.method === 'POST') { q.resume(); return s.end(JSON.stringify({ success: true })); } s.end(JSON.stringify({ data: { Session: ok ? { user: x.user, is_admin: x.is_admin } : { is_admin: false } } })); });
+    s.setHeader('Content-Type', 'application/json'); if (q.method === 'POST') { q.resume(); return s.end(JSON.stringify({ success: true, data: { rules: [] } })); } s.end(JSON.stringify({ data: { Session: ok ? { user: x.user, is_admin: x.is_admin } : { is_admin: false } } })); });
   await new Promise(r => dsm.listen(0, '127.0.0.1', r));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-')); fs.mkdirSync(path.join(dir, 'app'));
   const app = createApp({ base: '/custom-shortcuts', db: path.join(dir, 'db'), uiDir: path.join(dir, 'app'), baseConfig: R + '/app/config', web: R + '/web', socket: '', dsmUrl: 'http://127.0.0.1:' + dsm.address().port });

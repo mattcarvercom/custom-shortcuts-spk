@@ -28,7 +28,7 @@ Reload the DSM page to see changes. Drag icons in the main menu to reorder them,
 - A small service (Synology's Node.js, running as the package user) keeps the list in a SQLite database and writes DSM's application config and icon files from it. DSM picks the change up on the next page load.
 - The management window talks to that service through DSM's own web server (`web-config` / `app-portal`), so nothing new listens on the network.
 - Every request is checked against DSM: the browser's session and sync token must belong to an administrator, otherwise nothing is read or changed.
-- DSM only shows a menu entry once a privilege rule allows it, so when an administrator saves a shortcut the service asks DSM (`SYNO.Core.AppPriv.Rule`) to allow it for the administrators group or for everyone, using that administrator's own session. The service holds no credentials of its own and never runs as root. Deleting a shortcut removes its rule.
+- DSM only shows a menu entry once a privilege rule allows it, so when an administrator saves a shortcut the service asks DSM (`SYNO.Core.AppPriv.Rule`, sending only the rules that differ so Log Center stays quiet) to allow it for the administrators group or for everyone, using that administrator's own session. The service holds no credentials of its own and never runs as root. Deleting a shortcut removes its rule.
 - Text fields reject control, invisible and direction-changing characters and `<` `>`; addresses must be plain `http(s)` URLs without embedded credentials. The browser and the service apply the same rules (one shared file).
 
 ## Data

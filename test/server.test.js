@@ -25,6 +25,10 @@ function mockDsm(state) {
       return req.on('end', () => {
         const form = new URLSearchParams(Buffer.concat(chunks).toString());
         state.calls.push({ api: form.get('api'), method: form.get('method'), as: ok ? s.user : null });
+        if (ok && s.is_admin && form.get('method') === 'get' && form.get('api') === 'SYNO.Core.AppPriv.Rule') {
+          const pre = `${form.get('entity_type')}/${form.get('entity_name')}/`;
+          return res.end(JSON.stringify({ success: !state.failPriv, data: { rules: [...state.rules].filter(k => k.startsWith(pre)).map(k => ({ app_id: k.slice(pre.length), allow_ip: ['0.0.0.0'], deny_ip: [] })) } }));
+        }
         if (!ok || !s.is_admin || state.failPriv || form.get('api') !== 'SYNO.Core.AppPriv.Rule') return res.end(JSON.stringify({ success: false, error: { code: 119 } }));
         for (const r of JSON.parse(form.get('rules'))) {
           const key = `${r.entity_type}/${r.entity_name}/${r.app_id}`;
@@ -295,4 +299,18 @@ test('the browser rules (web/validate.js) are the ones the server enforces and r
   assert.equal(Rules.title('Gitea'), ''); assert.match(Rules.title(''), /required/); assert.match(Rules.title('x'.repeat(61)), /too long \(61 of 60/);
   assert.match(Rules.url('example.com'), /http:\/\/ or https/); assert.match(Rules.url('https://u:p@h/'), /user name or password/);
   assert.equal(Rules.comment(''), ''); assert.match(Rules.comment('a\nb'), /line-break/);
+});
+
+test('only differing privilege rules are sent: re-syncing an up-to-date list makes no changes', async (t) => {
+  const { call, dsm } = await setup(t);
+  const id = (await call('POST', '/api/shortcuts', { body: { title: 'A', url: 'https://a.example/' } })).json.id;
+  const writes = () => dsm.calls.filter(c => c.api === 'SYNO.Core.AppPriv.Rule' && c.method !== 'get').length;
+  const before = writes();
+  assert.equal((await call('POST', '/api/sync')).status, 200);
+  assert.equal(writes(), before, 'nothing to change, nothing sent');
+  dsm.rules.add(EVR(id));                                     // someone also granted everyone: only that is removed
+  const n = writes(); await call('POST', '/api/sync');
+  assert.deepEqual([...dsm.rules], [ADM(id)]); assert.equal(writes() - n, 1);
+  dsm.rules.delete(ADM(id)); const m = writes(); await call('POST', '/api/sync');
+  assert.deepEqual([...dsm.rules], [ADM(id)]); assert.equal(writes() - m, 1);
 });

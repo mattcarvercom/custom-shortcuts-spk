@@ -197,15 +197,23 @@ function createApp(opts) {
     const r = await dsmPost(creds, { api: 'SYNO.Core.AppPriv.Rule', method, version: '1', rules: JSON.stringify(rules) });
     if (!r || r.success !== true) throw new HttpError(502, `DSM refused to ${method} app privileges (${r && r.error ? 'error ' + r.error.code : 'no answer'})`);
   }
-  // grant: [{id, audience}] get exactly one rule (the other is removed); gone: [id] lose both
+  // Which of our shortcuts currently have a rule for this entity (DSM logs every set/delete it is sent, even a no-op, so
+  // only the differences are sent: opening the window must not fill Log Center).
+  async function currentRules(creds, entity) {
+    const r = await dsmPost(creds, { api: 'SYNO.Core.AppPriv.Rule', method: 'get', version: '1', entity_type: entity.entity_type, entity_name: entity.entity_name });
+    if (!r || r.success !== true || !r.data || !Array.isArray(r.data.rules)) throw new HttpError(502, 'DSM refused to read app privileges');
+    return new Set(r.data.rules.filter(x => x && Array.isArray(x.allow_ip) && x.allow_ip.includes('0.0.0.0')).map(x => x.app_id));
+  }
+  // grant: [{id, audience}] end up with exactly one rule (the other is removed); gone: [id] lose both
   async function applyPrivileges(creds, grant, gone = []) {
+    const have = { admins: await currentRules(creds, ENTITY.admins), everyone: await currentRules(creds, ENTITY.everyone) };
     const del = [], set = [];
     for (const g of grant) {
       const other = g.audience === 'everyone' ? 'admins' : 'everyone';
-      del.push({ ...ENTITY[other], app_id: appId(g.id) });
-      set.push({ ...ENTITY[g.audience], app_id: appId(g.id), allow_ip: ['0.0.0.0'] });
+      if (have[other].has(appId(g.id))) del.push({ ...ENTITY[other], app_id: appId(g.id) });
+      if (!have[g.audience].has(appId(g.id))) set.push({ ...ENTITY[g.audience], app_id: appId(g.id), allow_ip: ['0.0.0.0'] });
     }
-    for (const id of gone) for (const e of Object.values(ENTITY)) del.push({ ...e, app_id: appId(id) });
+    for (const id of gone) for (const [k, e] of Object.entries(ENTITY)) if (have[k].has(appId(id))) del.push({ ...e, app_id: appId(id) });
     await ruleCall(creds, 'delete', del);
     await ruleCall(creds, 'set', set);
   }
