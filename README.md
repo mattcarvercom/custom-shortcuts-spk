@@ -4,7 +4,7 @@
 
 Add your own shortcuts to the **DSM main menu**: your router, a self-hosted app, a dashboard, anything with a web address. A window in DSM lets administrators add, edit and remove shortcuts and give each one an icon. **Uninstalling the package removes every shortcut it created.**
 
-- **Manage them in DSM.** Open *Custom Shortcuts* from the main menu: add a title, description, address and icon (upload any image, or use a colored letter tile). No files to edit, no rebuilding.
+- **Manage them in DSM.** Open *Custom Shortcuts* from the main menu: add a title, address, icon and an optional comment (upload any image, or use a colored letter tile). No files to edit, no rebuilding.
 - **Icons are resized in your browser**, so the package needs no image tools.
 - **Export / Import** your shortcuts (icons included) as a JSON file to move them to another NAS.
 - **Administrators only.** Every request is checked against DSM itself: the session and sync token must belong to an administrator.

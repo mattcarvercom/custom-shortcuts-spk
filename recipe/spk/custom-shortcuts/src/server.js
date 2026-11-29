@@ -18,6 +18,8 @@ const MANAGER_ICON = 'images/custom-shortcuts-{0}.png';
 const MAX_BODY = 3 * 1024 * 1024;
 const MAX_ICON = 400 * 1024;
 const MAX_SHORTCUTS = 500;
+// Version of the export/import file layout. Bump it when the layout changes and keep reading every older number.
+const SCHEMA_VERSION = 1;
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const STATIC = { '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'],
                  '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
@@ -76,7 +78,7 @@ function createApp(opts) {
         for (const s of ICON_SIZES) { const n = `s${r.id}_${s}.png`; wanted.add(n); writeAtomic(path.join(imagesDir, n), have.get(s)); }
         icon = `images/s${r.id}_{0}.png`;
       }
-      urls[PREFIX + r.id] = { title: r.title, desc: r.descr, type: 'url', url: r.url, icon, allUsers: true, grantPrivilege: 'all', advanceGrantPrivilege: true };
+      urls[PREFIX + r.id] = { title: r.title, desc: r.title, type: 'url', url: r.url, icon, allUsers: true, grantPrivilege: 'all', advanceGrantPrivilege: true };
     }
     for (const f of fs.readdirSync(imagesDir)) if (/^s\d+_\d+\.png$/.test(f) && !wanted.has(f)) fs.rmSync(path.join(imagesDir, f), { force: true });
     const cfg = Object.keys(urls).length ? { ...base, '.url': urls } : base;
@@ -102,25 +104,25 @@ function createApp(opts) {
   function parseShortcut(b) {
     if (!b || typeof b !== 'object' || Array.isArray(b)) throw new HttpError(400, 'JSON object expected');
     const title = typeof b.title === 'string' ? b.title.trim() : '';
-    const desc = b.desc === undefined || b.desc === null ? '' : b.desc;
+    const comment = b.comment === undefined || b.comment === null ? '' : b.comment;
     const url = typeof b.url === 'string' ? b.url.trim() : '';
     if (!title || title.length > 60) throw new HttpError(400, 'title is required (max 60 characters)');
-    if (typeof desc !== 'string' || desc.length > 200) throw new HttpError(400, 'description must be text of at most 200 characters');
+    if (typeof comment !== 'string' || comment.length > 200) throw new HttpError(400, 'comment must be text of at most 200 characters');
     let ok = url.length <= 2000 && /^https?:\/\/\S+$/i.test(url);
     if (ok) { try { new URL(url); } catch { ok = false; } }
     if (!ok) throw new HttpError(400, 'url must be a valid http:// or https:// address');
     if (b.audience !== undefined && b.audience !== 'admins' && b.audience !== 'everyone') throw new HttpError(400, 'audience must be admins or everyone');
-    return { title, desc: desc.trim(), url, audience: b.audience, icons: decodeIcons(b.icons) };
+    return { title, comment: comment.trim(), url, audience: b.audience, icons: decodeIcons(b.icons) };
   }
   const storeIcons = (id, icons) => { q.delIcons.run(id); for (const [s, png] of icons) q.putIcon.run(id, s, png); };
   const dataUrl = (png) => 'data:image/png;base64,' + Buffer.from(png).toString('base64');
   function view(r) {
     const p = q.icon.get(r.id, 48);
-    return { id: r.id, title: r.title, desc: r.descr, url: r.url, audience: r.audience, icon: p ? dataUrl(p.png) : null };
+    return { id: r.id, title: r.title, comment: r.descr, url: r.url, audience: r.audience, icon: p ? dataUrl(p.png) : null };
   }
   function create(sc) {
     if (q.count.get().n >= MAX_SHORTCUTS) throw new HttpError(400, `at most ${MAX_SHORTCUTS} shortcuts`);
-    const id = Number(q.ins.run(sc.title, sc.desc, sc.url, sc.audience || 'admins').lastInsertRowid);
+    const id = Number(q.ins.run(sc.title, sc.comment, sc.url, sc.audience || 'admins').lastInsertRowid);
     if (sc.icons) storeIcons(id, sc.icons);
     return id;
   }
@@ -265,7 +267,7 @@ function createApp(opts) {
       if (req.method === 'PUT') {
         const sc = parseShortcut(await readBody(req));
         const cur = q.one.get(id);
-        tx(() => { q.upd.run(sc.title, sc.desc, sc.url, sc.audience || cur.audience, id); if (sc.icons) storeIcons(id, sc.icons); }); regenerate();
+        tx(() => { q.upd.run(sc.title, sc.comment, sc.url, sc.audience || cur.audience, id); if (sc.icons) storeIcons(id, sc.icons); }); regenerate();
         await applyPrivileges(sess, grantsFor([id]));
         return json(res, 200, { id });
       }
@@ -274,13 +276,15 @@ function createApp(opts) {
     if (p === '/api/export' && req.method === 'GET') {
       const out = q.list.all().map(r => {
         const icons = {}; for (const i of q.icons.all(r.id)) icons[String(i.size)] = dataUrl(i.png);
-        return { title: r.title, desc: r.descr, url: r.url, audience: r.audience, icons: Object.keys(icons).length === ICON_SIZES.length ? icons : undefined };
+        return { title: r.title, comment: r.descr, url: r.url, audience: r.audience, icons: Object.keys(icons).length === ICON_SIZES.length ? icons : undefined };
       });
-      return json(res, 200, { format: 'custom-shortcuts', version: 1, shortcuts: out });
+      return json(res, 200, { format: 'custom-shortcuts', schemaVersion: SCHEMA_VERSION, shortcuts: out });
     }
     if (p === '/api/import' && req.method === 'POST') {
       const b = await readBody(req);
       if (!b || b.format !== 'custom-shortcuts' || !Array.isArray(b.shortcuts)) throw new HttpError(400, 'not a Custom Shortcuts export');
+      if (!Number.isInteger(b.schemaVersion) || b.schemaVersion < 1) throw new HttpError(400, 'export file has no valid schemaVersion');
+      if (b.schemaVersion > SCHEMA_VERSION) throw new HttpError(400, `export file uses schema ${b.schemaVersion}; this version understands up to ${SCHEMA_VERSION}. Update Custom Shortcuts and try again`);
       const list = b.shortcuts.map(parseShortcut);
       if (q.count.get().n + list.length > MAX_SHORTCUTS) throw new HttpError(400, `at most ${MAX_SHORTCUTS} shortcuts`);
       const ids = tx(() => list.map(sc => create(sc))); regenerate();

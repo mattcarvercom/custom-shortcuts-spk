@@ -17,17 +17,21 @@
   </div>
 </header>
 <p id="status" role="status" hidden></p>
+<div class="toolbar">
+  <span id="count" class="count"></span>
+  <input id="filter" type="search" placeholder="Filter by title, address or comment" aria-label="Filter shortcuts" disabled>
+</div>
 <main>
   <p id="hint" class="hint">Each shortcut appears in the DSM main menu for the people you choose: administrators only, or everyone. Drag one from the main menu to the desktop to pin it there.</p>
   <ul id="list" class="list"></ul>
   <p id="empty" class="empty" hidden>No shortcuts yet. Add one to get started.</p>
+  <p id="nomatch" class="empty" hidden>No shortcuts match the filter.</p>
 </main>
 
 <dialog id="editor">
   <form id="form" method="dialog" autocomplete="off">
     <h2 id="editorTitle">Add shortcut</h2>
     <label><span class="lab">Title <span class="help" tabindex="0" role="note" aria-label="The name shown under the icon in the DSM main menu. Keep it short; up to 60 characters." data-tip="The name shown under the icon in the DSM main menu. Keep it short; up to 60 characters.">?</span></span> <input id="fTitle" maxlength="60" required></label>
-    <label><span class="lab">Description <span class="help" tabindex="0" role="note" aria-label="Optional note shown to you in this list. Up to 200 characters. DSM may also show it in its own menu details." data-tip="Optional note shown to you in this list. Up to 200 characters. DSM may also show it in its own menu details.">?</span></span> <input id="fDesc" maxlength="200" placeholder="Optional"></label>
     <label><span class="lab">Address <span class="help" tabindex="0" role="note" aria-label="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://." data-tip="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://.">?</span></span> <input id="fUrl" type="url" placeholder="https://app.example.com/" required></label>
     <label><span class="lab">Visible to <span class="help" tabindex="0" role="note" aria-label="Who sees this shortcut in the DSM main menu. Administrators only: members of the administrators group. Everyone: every DSM user. This only hides the menu entry; it does not protect the website itself." data-tip="Who sees this shortcut in the DSM main menu. Administrators only: members of the administrators group. Everyone: every DSM user. This only hides the menu entry; it does not protect the website itself.">?</span></span>
       <select id="fAudience">
@@ -49,6 +53,7 @@
       </div>
       <p class="hint small" id="iconNote">Square images work best. They are resized in your browser.</p>
     </fieldset>
+    <label><span class="lab">Comment <span class="help" tabindex="0" role="note" aria-label="Your own note, for organization only (for example which server it lives on, or who it is for). It is shown only in this list and is searchable with the filter. It does not appear in the DSM main menu. Optional; up to 200 characters." data-tip="Your own note, for organization only (for example which server it lives on, or who it is for). It is shown only in this list and is searchable with the filter. It does not appear in the DSM main menu. Optional; up to 200 characters.">?</span></span> <input id="fComment" maxlength="200" placeholder="Optional, only shown in this list"></label>
     <p id="formError" class="error" role="alert" hidden></p>
     <div class="buttons">
       <button type="button" id="cancel">Cancel</button>

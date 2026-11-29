@@ -95,7 +95,7 @@ test('a signed-in non-administrator can see who they are but cannot read or chan
 test('administrator CRUD writes DSM config and icon files; delete cleans up', async (t) => {
   const { call, config, images } = await setup(t);
   assert.ok(config()['custom-shortcuts.js'], 'manager app entries are kept');
-  const c = await call('POST', '/api/shortcuts', { body: { title: 'Gitea', desc: 'Git', url: 'https://gitea.example/', icons: icons() } });
+  const c = await call('POST', '/api/shortcuts', { body: { title: 'Gitea', comment: 'Git', url: 'https://gitea.example/', icons: icons() } });
   assert.equal(c.status, 201);
   const id = c.json.id;
   const e = config()['.url'][`SYNO.SDS.CustomShortcuts.S${id}`];
@@ -124,7 +124,7 @@ test('input validation', async (t) => {
   const bad = [
     { title: '', url: 'https://a.example/' }, { title: 'x'.repeat(61), url: 'https://a.example/' },
     { title: 'a', url: 'javascript:alert(1)' }, { title: 'a', url: 'ftp://a.example/' }, { title: 'a', url: 'https://a b' },
-    { title: 'a', url: 'https://a.example/', desc: 'd'.repeat(201) }, { title: 'a', url: 'https://a.example/', desc: 5 },
+    { title: 'a', url: 'https://a.example/', comment: 'd'.repeat(201) }, { title: 'a', url: 'https://a.example/', comment: 5 },
     { title: 'a', url: 'https://a.example/', icons: { 16: PNG } },
     { title: 'a', url: 'https://a.example/', icons: { ...icons(), 48: 'data:image/png;base64,AAAAAAAAAAAAAAAA' } },
     { title: 'a', url: 'https://a.example/', icons: { ...icons(), 48: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' } },
@@ -164,7 +164,7 @@ test('export then import round-trips, including icons', async (t) => {
   assert.deepEqual(list.map(s => s.title), ['A', 'B']);   // listed alphabetically, like DSM's menu
   assert.equal(list[1].icon !== null, true);
   assert.equal((await call('POST', '/api/import', { body: { format: 'other', shortcuts: [] } })).status, 400);
-  assert.equal((await call('POST', '/api/import', { body: { format: 'custom-shortcuts', shortcuts: [{ title: '', url: 'x' }] } })).status, 400);
+  assert.equal((await call('POST', '/api/import', { body: { format: 'custom-shortcuts', schemaVersion: 1, shortcuts: [{ title: '', url: 'x' }] } })).status, 400);
   assert.equal((await call('GET', '/api/shortcuts')).json.length, 2, 'a bad import changes nothing');
 });
 
@@ -253,4 +253,20 @@ test('audience is validated; an old database without the column is upgraded in p
   t.after(() => app.close());
   app.regenerate();
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'app/config'), 'utf8'))['.url']['SYNO.SDS.CustomShortcuts.S1'].title, 'Old');
+});
+
+test('export carries a schema version; import rejects missing, invalid and newer versions with a clear message', async (t) => {
+  const { call } = await setup(t);
+  await call('POST', '/api/shortcuts', { body: { title: 'A', comment: 'note', url: 'https://a.example/' } });
+  const exp = (await call('GET', '/api/export')).json;
+  assert.equal(exp.schemaVersion, 1); assert.equal(exp.shortcuts[0].comment, 'note');
+  const imp = (body) => call('POST', '/api/import', { body });
+  assert.equal((await imp(exp)).status, 200);
+  for (const bad of [undefined, 0, '1', 1.5]) {
+    const r = await imp({ ...exp, schemaVersion: bad });
+    assert.equal(r.status, 400); assert.match(r.json.error, /schemaVersion/);
+  }
+  const newer = await imp({ ...exp, schemaVersion: 2 });
+  assert.equal(newer.status, 400); assert.match(newer.json.error, /schema 2.*up to 1/);
+  assert.equal((await call('GET', '/api/shortcuts')).json.length, 2, 'rejected imports add nothing');
 });

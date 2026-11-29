@@ -26,21 +26,27 @@
     });
   }
 
-  function enable(on) { ['add', 'export', 'import'].forEach(function (id) { $(id).disabled = !on; }); }
+  function enable(on) { ['add', 'export', 'import', 'filter'].forEach(function (id) { $(id).disabled = !on; }); }
 
   function render() {
     var ul = $('list'); ul.textContent = '';
-    state.items.forEach(function (it) {
+    var total = state.items.length, needle = $('filter').value.trim().toLowerCase();
+    var shown = !needle ? state.items : state.items.filter(function (it) {
+      return (it.title + '\n' + it.url + '\n' + it.comment).toLowerCase().indexOf(needle) !== -1;
+    });
+    $('count').textContent = total === 0 ? '' : needle ? shown.length + ' of ' + total + ' shortcuts' : total + (total === 1 ? ' shortcut' : ' shortcuts');
+    shown.forEach(function (it) {
       var icon = it.icon ? h('img', { src: it.icon, alt: '' }) : h('div', { 'class': 'noicon' });
       var edit = h('button', { type: 'button', text: 'Edit' }), del = h('button', { type: 'button', 'class': 'danger', text: 'Delete' });
       edit.onclick = function () { openEditor(it); };
       del.onclick = function () { remove(it); };
       ul.appendChild(h('li', { 'class': 'item' }, icon,
         h('div', { 'class': 'text' }, h('div', { 'class': 'name' }, document.createTextNode(it.title), h('span', { 'class': 'badge', text: it.audience === 'everyone' ? 'Everyone' : 'Administrators' })),
-          h('div', { 'class': 'meta', text: (it.desc ? it.desc + ' · ' : '') + it.url })),
+          h('div', { 'class': 'meta', text: (it.comment ? it.comment + ' · ' : '') + it.url })),
         h('div', { 'class': 'btns' }, edit, del)));
     });
-    $('empty').hidden = state.items.length > 0;
+    $('empty').hidden = total > 0;
+    $('nomatch').hidden = total === 0 || shown.length > 0;
   }
   function load() {
     return api('GET', 'shortcuts').then(function (list) { state.items = list; render(); });
@@ -101,7 +107,7 @@
   function openEditor(it) {
     state.editing = it || null; state.icons = null; state.iconTouched = false; formError('');
     $('editorTitle').textContent = it ? 'Edit shortcut' : 'Add shortcut';
-    $('fTitle').value = it ? it.title : ''; $('fDesc').value = it ? it.desc : ''; $('fUrl').value = it ? it.url : '';
+    $('fTitle').value = it ? it.title : ''; $('fComment').value = it ? it.comment : ''; $('fUrl').value = it ? it.url : '';
     $('fAudience').value = it ? it.audience : 'admins';
     var p = $('preview').getContext('2d'); p.clearRect(0, 0, 64, 64);
     if (it && it.icon) { var img = new Image(); img.onload = function () { p.drawImage(img, 0, 0, 64, 64); }; img.src = it.icon; }
@@ -112,7 +118,7 @@
   $('cancel').onclick = function () { $('editor').close(); };
   $('form').onsubmit = function (ev) {
     ev.preventDefault(); formError('');
-    var body = { title: $('fTitle').value.trim(), desc: $('fDesc').value.trim(), url: $('fUrl').value.trim(), audience: $('fAudience').value };
+    var body = { title: $('fTitle').value.trim(), comment: $('fComment').value.trim(), url: $('fUrl').value.trim(), audience: $('fAudience').value };
     if (!state.editing && !state.iconTouched) setIcons(masterFromTile(firstLetter(), $('fColor').value));
     if (state.iconTouched) body.icons = state.icons;
     $('save').disabled = true;
@@ -129,6 +135,8 @@
     if (!window.confirm('Delete the shortcut "' + it.title + '"?')) return;
     api('DELETE', 'shortcuts/' + it.id).then(load).then(function () { say('Deleted.'); }).catch(function (e) { say(e.message, true); });
   }
+
+  $('filter').oninput = render;
 
   // ---- export / import --------------------------------------------------------------------------------------------
   $('export').onclick = function () {

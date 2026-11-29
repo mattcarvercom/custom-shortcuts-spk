@@ -33,7 +33,7 @@ const SESS = { adm: { token: 'tok-adm', user: 'boss', is_admin: true }, usr: { t
   await p.waitForFunction(() => !document.getElementById('add').disabled);
   assert.equal(await p.locator('#empty').isVisible(), true, 'empty state');
   assert.equal(p.url().includes('#t='), false, 'token removed from the address bar');
-  await p.click('#add'); await p.fill('#fTitle', 'Gitea'); await p.fill('#fDesc', 'Git hosting'); await p.fill('#fUrl', 'https://gitea.example/');
+  await p.click('#add'); await p.fill('#fTitle', 'Gitea'); await p.fill('#fComment', 'Git hosting'); await p.fill('#fUrl', 'https://gitea.example/');
   await p.click('#save');                                   // no icon chosen -> letter tile
   await p.waitForSelector('.item .name');
   assert.equal(await p.locator('.item .name').innerText(), 'Gitea');

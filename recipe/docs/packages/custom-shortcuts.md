@@ -16,7 +16,7 @@ Add your own shortcuts to the DSM main menu: a link to your router, a self-hoste
 
 Open **Custom Shortcuts** from the DSM main menu (administrators only).
 
-- **Add shortcut:** a title, an optional description, an address (`http://` or `https://`) and an icon. Choose an image (any size; it is resized in your browser) or a colored letter tile.
+- **Add shortcut:** a title, an address (`http://` or `https://`), an icon and an optional comment (a note for yourself, shown only in the list). The list shows a count and a live filter. Choose an image (any size; it is resized in your browser) or a colored letter tile.
 - **Edit / Delete:** change or remove a shortcut at any time.
 - **Export / Import:** save your shortcuts, icons included, to a JSON file and load them on another NAS.
 
