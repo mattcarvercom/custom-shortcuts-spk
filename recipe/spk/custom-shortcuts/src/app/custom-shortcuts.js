@@ -13,7 +13,7 @@ Ext.define("SYNO.SDS.CustomShortcuts.MainWindow", {
         // sync token travels in the URL fragment (never sent to a server, removed from the address bar by the page).
         var token = _S("SynoToken") || "";
         this.callParent([Ext.apply({
-            width: 860, height: 600, minWidth: 560, minHeight: 380,
+            width: 920, height: 740, minWidth: 560, minHeight: 380,
             layout: "fit",
             items: [{
                 xtype: "box",

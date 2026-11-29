@@ -11,14 +11,14 @@
   <h1>Custom Shortcuts</h1>
   <div class="actions">
     <button id="add" class="primary" disabled>Add shortcut</button>
-    <button id="export" disabled>Export</button>
-    <button id="import" disabled>Import</button>
+    <button id="export" disabled title="Save all shortcuts, with their icons, to a JSON file as a backup or to move them to another NAS.">Export</button>
+    <button id="import" disabled title="Add the shortcuts from a file made with Export. Existing shortcuts are kept.">Import</button>
     <input id="importFile" type="file" accept="application/json,.json" hidden>
   </div>
 </header>
 <p id="status" role="status" hidden></p>
 <main>
-  <p id="hint" class="hint">Each shortcut appears in the DSM main menu for the people you choose: administrators only, or everyone. Drag one from the main menu to the desktop to pin it there. DSM sorts the menu by title.</p>
+  <p id="hint" class="hint">Each shortcut appears in the DSM main menu for the people you choose: administrators only, or everyone. Drag one from the main menu to the desktop to pin it there.</p>
   <ul id="list" class="list"></ul>
   <p id="empty" class="empty" hidden>No shortcuts yet. Add one to get started.</p>
 </main>
@@ -26,17 +26,17 @@
 <dialog id="editor">
   <form id="form" method="dialog" autocomplete="off">
     <h2 id="editorTitle">Add shortcut</h2>
-    <label>Title <input id="fTitle" maxlength="60" required></label>
-    <label>Description <input id="fDesc" maxlength="200" placeholder="Optional"></label>
-    <label>Address <input id="fUrl" type="url" placeholder="https://app.example.com/" required></label>
-    <label>Visible to
+    <label><span class="lab">Title <span class="help" tabindex="0" role="note" aria-label="The name shown under the icon in the DSM main menu. Keep it short; up to 60 characters." data-tip="The name shown under the icon in the DSM main menu. Keep it short; up to 60 characters.">?</span></span> <input id="fTitle" maxlength="60" required></label>
+    <label><span class="lab">Description <span class="help" tabindex="0" role="note" aria-label="Optional note shown to you in this list. Up to 200 characters. DSM may also show it in its own menu details." data-tip="Optional note shown to you in this list. Up to 200 characters. DSM may also show it in its own menu details.">?</span></span> <input id="fDesc" maxlength="200" placeholder="Optional"></label>
+    <label><span class="lab">Address <span class="help" tabindex="0" role="note" aria-label="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://." data-tip="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://.">?</span></span> <input id="fUrl" type="url" placeholder="https://app.example.com/" required></label>
+    <label><span class="lab">Visible to <span class="help" tabindex="0" role="note" aria-label="Who sees this shortcut in the DSM main menu. Administrators only: members of the administrators group. Everyone: every DSM user. This only hides the menu entry; it does not protect the website itself." data-tip="Who sees this shortcut in the DSM main menu. Administrators only: members of the administrators group. Everyone: every DSM user. This only hides the menu entry; it does not protect the website itself.">?</span></span>
       <select id="fAudience">
         <option value="admins">Administrators only</option>
         <option value="everyone">Everyone</option>
       </select>
     </label>
     <fieldset>
-      <legend>Icon</legend>
+      <legend>Icon <span class="help" tabindex="0" role="note" aria-label="The picture shown in the main menu. Choose any image (it is resized in your browser and never uploaded anywhere else), or generate a colored tile with the first letter of the title." data-tip="The picture shown in the main menu. Choose any image (it is resized in your browser and never uploaded anywhere else), or generate a colored tile with the first letter of the title.">?</span></legend>
       <div class="iconrow">
         <canvas id="preview" width="64" height="64" aria-label="Icon preview"></canvas>
         <div class="iconctl">
