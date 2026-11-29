@@ -58,4 +58,4 @@ custom_shortcuts_extra_install:
 	install -m 755 -d $(STAGING_DIR)/share/custom-shortcuts/web
 	install -m 644 src/server.js $(STAGING_DIR)/share/custom-shortcuts/server.js
 	install -m 644 src/app/config $(STAGING_DIR)/share/custom-shortcuts/base-config.json
-	install -m 644 src/web/index.html src/web/app.js src/web/style.css $(STAGING_DIR)/share/custom-shortcuts/web/
+	install -m 644 src/web/index.html src/web/app.js src/web/validate.js src/web/style.css $(STAGING_DIR)/share/custom-shortcuts/web/

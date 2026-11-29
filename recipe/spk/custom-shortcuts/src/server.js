@@ -17,12 +17,13 @@ const PREFIX = 'SYNO.SDS.CustomShortcuts.S';
 const MANAGER_ICON = 'images/custom-shortcuts-{0}.png';
 const MAX_BODY = 3 * 1024 * 1024;
 const MAX_ICON = 400 * 1024;
+const Rules = require('./web/validate.js');   // the same rules the form applies while typing
 const MAX_SHORTCUTS = 500;
 // Version of the export/import file layout. Bump it when the layout changes and keep reading every older number.
 const SCHEMA_VERSION = 1;
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const STATIC = { '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'],
-                 '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
+                 '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/validate.js': ['validate.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
 
 function parseArgs(argv) {
   const o = { base: '/custom-shortcuts', dsmJson: '/usr/syno/etc/www/DSM.json' };
@@ -103,14 +104,9 @@ function createApp(opts) {
   }
   function parseShortcut(b) {
     if (!b || typeof b !== 'object' || Array.isArray(b)) throw new HttpError(400, 'JSON object expected');
-    const title = typeof b.title === 'string' ? b.title.trim() : '';
-    const comment = b.comment === undefined || b.comment === null ? '' : b.comment;
-    const url = typeof b.url === 'string' ? b.url.trim() : '';
-    if (!title || title.length > 60) throw new HttpError(400, 'title is required (max 60 characters)');
-    if (typeof comment !== 'string' || comment.length > 200) throw new HttpError(400, 'comment must be text of at most 200 characters');
-    let ok = url.length <= 2000 && /^https?:\/\/\S+$/i.test(url);
-    if (ok) { try { new URL(url); } catch { ok = false; } }
-    if (!ok) throw new HttpError(400, 'url must be a valid http:// or https:// address');
+    const bad = Rules.title(b.title) || Rules.url(b.url) || Rules.comment(b.comment);
+    if (bad) throw new HttpError(400, bad);
+    const title = b.title.trim(), url = b.url.trim(), comment = typeof b.comment === 'string' ? b.comment.trim() : '';
     if (b.audience !== undefined && b.audience !== 'admins' && b.audience !== 'everyone') throw new HttpError(400, 'audience must be admins or everyone');
     return { title, comment: comment.trim(), url, audience: b.audience, icons: decodeIcons(b.icons) };
   }

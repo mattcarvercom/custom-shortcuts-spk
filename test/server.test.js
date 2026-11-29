@@ -146,9 +146,12 @@ test('content type and size limits', async (t) => {
 
 test('XSS-shaped titles are stored as plain text and the config stays valid JSON', async (t) => {
   const { call, config } = await setup(t);
-  const title = '<img src=x onerror=alert(1)>"\\';
-  const { json } = await call('POST', '/api/shortcuts', { body: { title, url: 'https://a.example/?q="1"&x=<y>' } });
+  const title = `Tom & "Jerry" 'q' \\ \${x} {{y}} %s`;   // awkward but harmless characters survive intact, JSON stays valid
+  const { json } = await call('POST', '/api/shortcuts', { body: { title, url: 'https://a.example/?q=%221%22&x=%3Cy%3E' } });
   assert.equal(config()['.url'][`SYNO.SDS.CustomShortcuts.S${json.id}`].title, title);
+  for (const t of ['<img src=x onerror=alert(1)>', 'a>b']) {
+    assert.equal((await call('POST', '/api/shortcuts', { body: { title: t, url: 'https://a.example/' } })).status, 400, t);
+  }
 });
 
 test('export then import round-trips, including icons', async (t) => {
@@ -269,4 +272,27 @@ test('export carries a schema version; import rejects missing, invalid and newer
   const newer = await imp({ ...exp, schemaVersion: 2 });
   assert.equal(newer.status, 400); assert.match(newer.json.error, /schema 2.*up to 1/);
   assert.equal((await call('GET', '/api/shortcuts')).json.length, 2, 'rejected imports add nothing');
+});
+
+test('special characters: control, invisible, direction-changing and markup characters are refused everywhere', async (t) => {
+  const { call } = await setup(t);
+  const bad = (field, v) => ({ title: 'a', url: 'https://a.example/', [field]: v });
+  const cases = [
+    ['title', 'a\nb'], ['title', 'a\tb'], ['title', 'a\u0000b'], ['title', 'a\u202eb'], ['title', 'a\u200bb'], ['title', 'a\u2028b'], ['title', '   '],
+    ['comment', 'x\r\ny'], ['comment', 'x\u202ay'], ['comment', '<script>x</script>'],
+    ['url', 'https://a.example/\u202e'], ['url', 'https://a.example/\nx'], ['url', 'https://a.example/x y'],
+    ['url', 'https://a.example/"onmouseover="x'], ['url', 'https://a.example/<b>'], ['url', 'https://a.example/\\evil'],
+    ['url', 'https://user:pass@a.example/'], ['url', 'https://user@a.example/'], ['url', 'https:///nohost'], ['url', 'HTTP:\\\\a.example'],
+    ['url', 'data:text/html,<script>1</script>'], ['url', 'vbscript:x'], ['url', ' javascript:alert(1)'],
+  ];
+  for (const [f, v] of cases) assert.equal((await call('POST', '/api/shortcuts', { body: bad(f, v) })).status, 400, `${f}: ${JSON.stringify(v)}`);
+  const ok = await call('POST', '/api/shortcuts', { body: { title: 'R&D \u00e9\u00e8 \u65e5\u672c', url: 'HTTPS://Host.Example:8443/a/b?x=1&y=%20z#f', comment: "it's fine" } });
+  assert.equal(ok.status, 201);
+});
+
+test('the browser rules (web/validate.js) are the ones the server enforces and report readable messages', () => {
+  const Rules = require(path.join(SRC, 'web/validate.js'));
+  assert.equal(Rules.title('Gitea'), ''); assert.match(Rules.title(''), /required/); assert.match(Rules.title('x'.repeat(61)), /too long \(61 of 60/);
+  assert.match(Rules.url('example.com'), /http:\/\/ or https/); assert.match(Rules.url('https://u:p@h/'), /user name or password/);
+  assert.equal(Rules.comment(''), ''); assert.match(Rules.comment('a\nb'), /line-break/);
 });

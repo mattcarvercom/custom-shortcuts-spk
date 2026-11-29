@@ -104,20 +104,42 @@
 
   // ---- editor ---------------------------------------------------------------------------------------------------
   function formError(msg) { var e = $('formError'); e.hidden = !msg; e.textContent = msg || ''; }
+  // Live validation: a field is checked as you type once it has content, and always when you leave it. Save stays
+  // disabled until every field passes. The rules live in validate.js, shared with the server.
+  var FIELDS = [['fTitle', 'eTitle', Rules.title], ['fUrl', 'eUrl', Rules.url], ['fComment', 'eComment', Rules.comment]];
+  function checkField(f, show) {
+    var input = $(f[0]), msg = f[2](input.value), box = $(f[1]);
+    var showIt = show && !!msg;
+    input.setAttribute('aria-invalid', showIt ? 'true' : 'false');
+    box.hidden = !showIt; box.textContent = showIt ? msg : '';
+    return !msg;
+  }
+  function validateForm(showAll) {
+    var ok = true;
+    FIELDS.forEach(function (f) { var touched = showAll || $(f[0]).dataset.touched === '1' || $(f[0]).value !== ''; if (!checkField(f, touched)) ok = false; });
+    $('save').disabled = !ok;
+    return ok;
+  }
+  FIELDS.forEach(function (f) {
+    $(f[0]).addEventListener('input', function () { formError(''); validateForm(false); });
+    $(f[0]).addEventListener('blur', function () { $(f[0]).dataset.touched = '1'; validateForm(false); });
+  });
   function openEditor(it) {
     state.editing = it || null; state.icons = null; state.iconTouched = false; formError('');
+    FIELDS.forEach(function (f) { delete $(f[0]).dataset.touched; });
     $('editorTitle').textContent = it ? 'Edit shortcut' : 'Add shortcut';
     $('fTitle').value = it ? it.title : ''; $('fComment').value = it ? it.comment : ''; $('fUrl').value = it ? it.url : '';
     $('fAudience').value = it ? it.audience : 'admins';
     var p = $('preview').getContext('2d'); p.clearRect(0, 0, 64, 64);
     if (it && it.icon) { var img = new Image(); img.onload = function () { p.drawImage(img, 0, 0, 64, 64); }; img.src = it.icon; }
     $('iconNote').textContent = it ? 'Leave the icon as it is, or choose a new one.' : 'Square images work best. They are resized in your browser. Without a choice, a letter tile is used.';
-    $('editor').showModal(); $('fTitle').focus();
+    $('editor').showModal(); validateForm(false); $('fTitle').focus();
   }
   $('add').onclick = function () { openEditor(null); };
   $('cancel').onclick = function () { $('editor').close(); };
   $('form').onsubmit = function (ev) {
     ev.preventDefault(); formError('');
+    if (!validateForm(true)) return;
     var body = { title: $('fTitle').value.trim(), comment: $('fComment').value.trim(), url: $('fUrl').value.trim(), audience: $('fAudience').value };
     if (!state.editing && !state.iconTouched) setIcons(masterFromTile(firstLetter(), $('fColor').value));
     if (state.iconTouched) body.icons = state.icons;

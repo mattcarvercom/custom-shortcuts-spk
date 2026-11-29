@@ -31,8 +31,8 @@
 <dialog id="editor">
   <form id="form" method="dialog" autocomplete="off">
     <h2 id="editorTitle">Add shortcut</h2>
-    <label><span class="lab">Title <span class="help" tabindex="0" role="note" aria-label="The name shown under the icon in the DSM main menu. Keep it short; up to 60 characters." data-tip="The name shown under the icon in the DSM main menu. Keep it short; up to 60 characters.">?</span></span> <input id="fTitle" maxlength="60" required></label>
-    <label><span class="lab">Address <span class="help" tabindex="0" role="note" aria-label="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://." data-tip="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://.">?</span></span> <input id="fUrl" type="url" placeholder="https://app.example.com/" required></label>
+    <label><span class="lab">Title <span class="help" tabindex="0" role="note" aria-label="The name shown under the icon in the DSM main menu. Keep it short; up to 60 characters." data-tip="The name shown under the icon in the DSM main menu. Keep it short; up to 60 characters.">?</span></span> <input id="fTitle" aria-describedby="eTitle" maxlength="60" required><small class="fielderr" id="eTitle" role="alert" hidden></small></label>
+    <label><span class="lab">Address <span class="help" tabindex="0" role="note" aria-label="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://." data-tip="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://.">?</span></span> <input id="fUrl" aria-describedby="eUrl" type="url" placeholder="https://app.example.com/" required><small class="fielderr" id="eUrl" role="alert" hidden></small></label>
     <label><span class="lab">Visible to <span class="help" tabindex="0" role="note" aria-label="Who sees this shortcut in the DSM main menu. Administrators only: members of the administrators group. Everyone: every DSM user. This only hides the menu entry; it does not protect the website itself." data-tip="Who sees this shortcut in the DSM main menu. Administrators only: members of the administrators group. Everyone: every DSM user. This only hides the menu entry; it does not protect the website itself.">?</span></span>
       <select id="fAudience">
         <option value="admins">Administrators only</option>
@@ -53,7 +53,7 @@
       </div>
       <p class="hint small" id="iconNote">Square images work best. They are resized in your browser.</p>
     </fieldset>
-    <label><span class="lab">Comment <span class="help" tabindex="0" role="note" aria-label="Your own note, for organization only (for example which server it lives on, or who it is for). It is shown only in this list and is searchable with the filter. It does not appear in the DSM main menu. Optional; up to 200 characters." data-tip="Your own note, for organization only (for example which server it lives on, or who it is for). It is shown only in this list and is searchable with the filter. It does not appear in the DSM main menu. Optional; up to 200 characters.">?</span></span> <input id="fComment" maxlength="200" placeholder="Optional, only shown in this list"></label>
+    <label><span class="lab">Comment <span class="help" tabindex="0" role="note" aria-label="Your own note, for organization only (for example which server it lives on, or who it is for). It is shown only in this list and is searchable with the filter. It does not appear in the DSM main menu. Optional; up to 200 characters." data-tip="Your own note, for organization only (for example which server it lives on, or who it is for). It is shown only in this list and is searchable with the filter. It does not appear in the DSM main menu. Optional; up to 200 characters.">?</span></span> <input id="fComment" aria-describedby="eComment" maxlength="200" placeholder="Optional, only shown in this list"><small class="fielderr" id="eComment" role="alert" hidden></small></label>
     <p id="formError" class="error" role="alert" hidden></p>
     <div class="buttons">
       <button type="button" id="cancel">Cancel</button>
@@ -61,6 +61,7 @@
     </div>
   </form>
 </dialog>
+<script src="validate.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -48,3 +48,7 @@ legend { font-weight:600; padding:0 4px; }
 .toolbar { display:flex; align-items:center; gap:12px; padding:0 20px 8px; }
 .count { color:var(--muted); font-size:13px; white-space:nowrap; }
 #filter { flex:1; min-width:0; max-width:340px; margin-left:auto; font:inherit; padding:6px 9px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+
+.fielderr { color:var(--danger, #c0392b); font-size:12px; font-weight:400; }
+input[aria-invalid=true] { border-color:var(--danger, #c0392b); }
+button:disabled { opacity:.5; cursor:not-allowed; }
