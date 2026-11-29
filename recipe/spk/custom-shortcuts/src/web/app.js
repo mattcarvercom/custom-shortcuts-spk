@@ -3,6 +3,7 @@
   var BASE = location.pathname.replace(/[^/]*$/, '');               // /custom-shortcuts/
   var SIZES = [16, 24, 32, 48, 64, 72, 256];
   var token = new URLSearchParams(location.hash.slice(1)).get('t') || '';
+  var notice = new URLSearchParams(location.hash.slice(1)).get('n');
   if (token) history.replaceState(null, '', location.pathname);       // keep the token out of the address bar
   var $ = function (id) { return document.getElementById(id); };
   var state = { items: [], editing: null, icons: null, iconTouched: false };
@@ -209,7 +210,9 @@
     enable(true);
     return load().then(function () {
       // re-apply who may see each shortcut: heals any rule DSM lost, costs two quick calls
-      return api('POST', 'sync').catch(function (e) { say('Could not update who can see the shortcuts: ' + e.message, true); });
+      return api('POST', 'sync').then(function () {
+        if (notice === 'applied') { say('Changes saved. Reload the DSM page to see them in the main menu.'); }
+      }).catch(function (e) { say('Could not update who can see the shortcuts: ' + e.message, true); });
     });
   }).catch(function (e) { say(e.status === 401 ? 'Your DSM session has expired. Reload the page.' : e.message, true); });
 })();
