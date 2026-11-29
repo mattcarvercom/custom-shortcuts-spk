@@ -26,6 +26,32 @@
     });
   }
 
+  // DSM only rebuilds its main menu when a package restarts. The DSM window around this page does that on request.
+  function applyMenu() {
+    if (window.parent === window) { return Promise.resolve(true); }       // opened on its own: nothing to ask
+    return new Promise(function (resolve) {
+      var done = false, timer;
+      function finish(ok) { if (done) { return; } done = true; clearTimeout(timer); window.removeEventListener('message', onMsg); resolve(ok); }
+      function onMsg(ev) { if (ev.source === window.parent && ev.origin === location.origin && ev.data && ev.data.type === 'custom-shortcuts:applied') { finish(ev.data.ok !== false); } }
+      window.addEventListener('message', onMsg);
+      timer = setTimeout(function () { finish(false); }, 90000);
+      window.parent.postMessage({ type: 'custom-shortcuts:apply' }, location.origin);
+    });
+  }
+  // after a stored change: refresh the list, then have DSM pick the change up for the menu
+  function afterChange(done) {
+    return load().then(function () {
+      say(done + ' Updating the DSM menu…'); enable(false);
+      return applyMenu();
+    }).then(function (ok) {
+      enable(true);
+      return load().catch(function () {}).then(function () {
+        if (ok) { say(done + ' Reload the DSM page to see it in the main menu.'); }
+        else { say(done + ' The menu could not be refreshed automatically: restart Custom Shortcuts in Package Center, then reload the DSM page.', true); }
+      });
+    });
+  }
+
   function enable(on) { ['add', 'export', 'import', 'filter'].forEach(function (id) { $(id).disabled = !on; }); }
 
   function render() {
@@ -145,7 +171,7 @@
     if (state.iconTouched) body.icons = state.icons;
     $('save').disabled = true;
     var req = state.editing ? api('PUT', 'shortcuts/' + state.editing.id, body) : api('POST', 'shortcuts', body);
-    req.then(function () { $('editor').close(); say('Saved. The DSM main menu updates when you reload the page.'); return load(); })
+    req.then(function () { $('editor').close(); return afterChange('Saved.'); })
       .catch(function (e) {
         // a 502 means the shortcut was stored but DSM would not update who can see it: show it, the list is current
         if (e.status === 502) { $('editor').close(); say(e.message + '. The shortcut is saved; reopen this window to retry.', true); return load(); }
@@ -155,7 +181,7 @@
   };
   function remove(it) {
     if (!window.confirm('Delete the shortcut "' + it.title + '"?')) return;
-    api('DELETE', 'shortcuts/' + it.id).then(load).then(function () { say('Deleted.'); }).catch(function (e) { say(e.message, true); });
+    api('DELETE', 'shortcuts/' + it.id).then(function () { return afterChange('Deleted.'); }).catch(function (e) { say(e.message, true); });
   }
 
   $('filter').oninput = render;
@@ -172,7 +198,7 @@
     var f = this.files[0]; this.value = '';
     if (!f) return;
     f.text().then(function (t) { return api('POST', 'import', JSON.parse(t)); })
-      .then(function (r) { say('Imported ' + r.imported + ' shortcut' + (r.imported === 1 ? '' : 's') + '.'); return load(); })
+      .then(function (r) { return afterChange('Imported ' + r.imported + ' shortcut' + (r.imported === 1 ? '' : 's') + '.'); })
       .catch(function (e) { say(e instanceof SyntaxError ? 'That file is not valid JSON.' : e.message, true); });
   };
 

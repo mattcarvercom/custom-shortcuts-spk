@@ -76,6 +76,25 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => e.firstChild.text
   await p.waitForFunction(() => document.querySelectorAll('.item').length === 2);
   assert.equal(await p.evaluate(() => [...document.querySelectorAll('.item .name')].map(e => e.firstChild.textContent).includes('&lt;b&gt;x&lt;/b&gt; &amp;')), true);
   assert.equal(await p.locator('.item b').count(), 0);
+  // --- inside the DSM window: a save asks the desktop code to restart the package and waits for its answer
+  {
+    const ctx = await browser.newContext(); await ctx.addCookies([{ name: 'id', value: 'adm', url: URL }]);
+    const host = await ctx.newPage(); host.on('dialog', d => d.accept());
+    await host.route('**/host.html', r => r.fulfill({ contentType: 'text/html', body: `<iframe id="f" src="/custom-shortcuts/#t=${SESS.adm.token}" style="width:900px;height:700px"></iframe>
+<script>window.asked = 0; addEventListener('message', e => { if (e.data && e.data.type === 'custom-shortcuts:apply') { window.asked++; setTimeout(() => document.getElementById('f').contentWindow.postMessage({ type: 'custom-shortcuts:applied', ok: window.okAnswer !== false }, location.origin), 300); } });</script>` }));
+    await host.goto(`http://127.0.0.1:${port}/host.html`);
+    const f = host.frameLocator('#f');
+    await f.locator('#add').waitFor(); await host.waitForFunction(() => !window.frames[0].document.getElementById('add').disabled);
+    await f.locator('.item button:has-text("Delete")').first().click();
+    await f.locator('#status').filter({ hasText: 'Updating the DSM menu' }).waitFor();
+    assert.equal(await f.locator('#add').isDisabled(), true, 'controls locked while the menu is refreshed');
+    await f.locator('#status').filter({ hasText: 'Reload the DSM page' }).waitFor();
+    assert.equal(await host.evaluate(() => window.asked), 1);
+    await host.evaluate(() => { window.okAnswer = false; });
+    await f.locator('.item button:has-text("Delete")').first().click();
+    await f.locator('#status.error').filter({ hasText: 'could not be refreshed automatically' }).waitFor();
+    await ctx.close();
+  }
   // --- non-administrator
   const u = await open('usr');
   await u.waitForSelector('#status:not([hidden])');

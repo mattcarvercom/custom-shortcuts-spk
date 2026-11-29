@@ -21,14 +21,14 @@ Open **Custom Shortcuts** from the DSM main menu (administrators only).
 - **Edit / Delete:** change or remove a shortcut at any time.
 - **Export / Import:** save your shortcuts, icons included, to a versioned JSON file (`schemaVersion`) and load them on another NAS. Import adds to the existing shortcuts and refuses files from a newer, unknown schema.
 
-Reload the DSM page to see changes. Drag icons in the main menu to reorder them, or drag one to the desktop to pin it there; both are DSM features and are remembered per user. Clicking a shortcut opens its address in a new browser tab. Note that DSM's own hover text for a menu entry reads "[Running]"; that comes from DSM and does not describe the target website.
+Each change restarts the package for a few seconds (DSM only rebuilds its menu then), then reload the DSM page to see it. Drag icons in the main menu to reorder them, or drag one to the desktop to pin it there; both are DSM features and are remembered per user. Clicking a shortcut opens its address in a new browser tab. Note that DSM's own hover text for a menu entry reads "[Running]"; that comes from DSM and does not describe the target website.
 
 ## How it works
 
 - A small service (Synology's Node.js, running as the package user) keeps the list in a SQLite database and writes DSM's application config and icon files from it. DSM picks the change up on the next page load.
 - The management window talks to that service through DSM's own web server (`web-config` / `app-portal`), so nothing new listens on the network.
 - Every request is checked against DSM: the browser's session and sync token must belong to an administrator, otherwise nothing is read or changed.
-- DSM only shows a menu entry once a privilege rule allows it, so when an administrator saves a shortcut the service asks DSM (`SYNO.Core.AppPriv.Rule`, sending only the rules that differ so Log Center stays quiet) to allow it for the administrators group or for everyone, using that administrator's own session. The service holds no credentials of its own and never runs as root. Deleting a shortcut removes its rule.
+- DSM builds its UI configuration once and keeps it until a package stops or starts, so after a change the management page asks the DSM desktop (postMessage) to restart this package, which refreshes the main-menu entries (the window is reopened if DSM closes it). DSM also only shows a menu entry once a privilege rule allows it, so when an administrator saves a shortcut the service asks DSM (`SYNO.Core.AppPriv.Rule`, sending only the rules that differ so Log Center stays quiet) to allow it for the administrators group or for everyone, using that administrator's own session. The service holds no credentials of its own and never runs as root. Deleting a shortcut removes its rule.
 - Text fields reject control, invisible and direction-changing characters and `<` `>`; addresses must be plain `http(s)` URLs without embedded credentials. The browser and the service apply the same rules (one shared file).
 
 ## Data
