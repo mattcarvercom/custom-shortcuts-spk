@@ -12,20 +12,35 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const icons = () => Object.fromEntries(ICON_SIZES.map(s => [String(s), PNG]));
 
 // Mock DSM: like the real Initdata, it only reveals the user when cookie id AND X-SYNO-TOKEN both match a session.
+// It also implements SYNO.Core.AppPriv.Rule set/delete (admin sessions only) and records the rules.
 const SESSIONS = { adm: { token: 'tok-adm', user: 'boss', is_admin: true }, usr: { token: 'tok-usr', user: 'pleb', is_admin: false } };
-function mockDsm() {
+function mockDsm(state) {
   return http.createServer((req, res) => {
     const sid = /id=([^;]+)/.exec(req.headers.cookie || '');
     const s = sid && SESSIONS[sid[1]];
     const ok = s && req.headers['x-syno-token'] === s.token;
     res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST') {
+      const chunks = []; req.on('data', c => chunks.push(c));
+      return req.on('end', () => {
+        const form = new URLSearchParams(Buffer.concat(chunks).toString());
+        state.calls.push({ api: form.get('api'), method: form.get('method'), as: ok ? s.user : null });
+        if (!ok || !s.is_admin || state.failPriv || form.get('api') !== 'SYNO.Core.AppPriv.Rule') return res.end(JSON.stringify({ success: false, error: { code: 119 } }));
+        for (const r of JSON.parse(form.get('rules'))) {
+          const key = `${r.entity_type}/${r.entity_name}/${r.app_id}`;
+          if (form.get('method') === 'set') { assert.deepEqual(r.allow_ip, ['0.0.0.0']); state.rules.add(key); } else state.rules.delete(key);
+        }
+        res.end(JSON.stringify({ success: true }));
+      });
+    }
     res.end(JSON.stringify({ success: true, data: { Session: ok ? { user: s.user, is_admin: s.is_admin } : { is_admin: false } } }));
   });
 }
 
 async function setup(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-'));
-  const dsm = mockDsm(); await new Promise(r => dsm.listen(0, '127.0.0.1', r));
+  const dsmState = { rules: new Set(), calls: [], failPriv: false };
+  const dsm = mockDsm(dsmState); await new Promise(r => dsm.listen(0, '127.0.0.1', r));
   const ui = path.join(dir, 'app'); fs.mkdirSync(ui);
   const baseConfig = path.join(dir, 'base.json');
   fs.writeFileSync(baseConfig, fs.readFileSync(path.join(SRC, 'app/config')));
@@ -49,7 +64,7 @@ async function setup(t) {
   });
   const config = () => JSON.parse(fs.readFileSync(path.join(ui, 'config'), 'utf8'));
   const images = () => fs.existsSync(path.join(ui, 'images')) ? fs.readdirSync(path.join(ui, 'images')).sort() : [];
-  return { call, config, images, ui };
+  return { call, config, images, ui, dsm: dsmState };
 }
 
 test('serves the page publicly with a strict CSP; everything under /api needs DSM', async (t) => {
@@ -169,4 +184,73 @@ test('started under umask 000 (as the DSM service wrapper does), only the socket
   assert.equal(mode(path.join(dir, 'app/config')), 0o644);
   assert.equal(mode(path.join(dir, 'app/images')), 0o755);
   assert.equal(mode(path.join(dir, 'db.sqlite')) & 0o002, 0, 'database not world-writable');
+});
+
+const ADM = (id) => `group/administrators/SYNO.SDS.CustomShortcuts.S${id}`;
+const EVR = (id) => `everyone/everyone/SYNO.SDS.CustomShortcuts.S${id}`;
+
+test('DSM privilege rules follow each shortcut: administrators by default, everyone on request, swapped on edit, removed on delete', async (t) => {
+  const { call, dsm } = await setup(t);
+  const a = (await call('POST', '/api/shortcuts', { body: { title: 'A', url: 'https://a.example/' } })).json.id;
+  const b = (await call('POST', '/api/shortcuts', { body: { title: 'B', url: 'https://b.example/', audience: 'everyone' } })).json.id;
+  assert.deepEqual([...dsm.rules].sort(), [ADM(a), EVR(b)].sort());
+  assert.equal((await call('GET', '/api/shortcuts')).json.find(s => s.id === b).audience, 'everyone');
+  await call('PUT', `/api/shortcuts/${a}`, { body: { title: 'A', url: 'https://a.example/', audience: 'everyone' } });
+  await call('PUT', `/api/shortcuts/${b}`, { body: { title: 'B', url: 'https://b.example/' } });          // audience omitted: kept
+  assert.deepEqual([...dsm.rules].sort(), [EVR(a), EVR(b)].sort());
+  await call('PUT', `/api/shortcuts/${b}`, { body: { title: 'B', url: 'https://b.example/', audience: 'admins' } });
+  assert.deepEqual([...dsm.rules].sort(), [EVR(a), ADM(b)].sort());
+  await call('DELETE', `/api/shortcuts/${a}`); await call('DELETE', `/api/shortcuts/${b}`);
+  assert.deepEqual([...dsm.rules], []);
+  assert.ok(dsm.calls.filter(c => c.api === 'SYNO.Core.AppPriv.Rule').every(c => c.as === 'boss'), 'rules are set with the administrator\'s own session');
+});
+
+test('a stale rule left by an earlier install is overwritten when an id is reused', async (t) => {
+  const { call, dsm } = await setup(t);
+  dsm.rules.add(EVR(1));                                                  // e.g. left behind after an uninstall
+  assert.equal((await call('POST', '/api/shortcuts', { body: { title: 'A', url: 'https://a.example/' } })).json.id, 1);
+  assert.deepEqual([...dsm.rules], [ADM(1)]);
+});
+
+test('sync restores missing rules; import sets them; non-admins cannot sync', async (t) => {
+  const { call, dsm } = await setup(t);
+  const id = (await call('POST', '/api/shortcuts', { body: { title: 'A', url: 'https://a.example/', audience: 'everyone' } })).json.id;
+  dsm.rules.clear();
+  assert.equal((await call('POST', '/api/sync')).json.synced, 1);
+  assert.deepEqual([...dsm.rules], [EVR(id)]);
+  const exp = (await call('GET', '/api/export')).json;
+  assert.equal(exp.shortcuts[0].audience, 'everyone');
+  await call('DELETE', `/api/shortcuts/${id}`);
+  assert.equal((await call('POST', '/api/import', { body: exp })).json.imported, 1);
+  assert.equal(dsm.rules.size, 1);
+  const n = dsm.calls.length;
+  assert.equal((await call('POST', '/api/sync', { as: 'usr' })).status, 403);
+  assert.equal((await call('POST', '/api/sync', { as: null })).status, 401);
+  assert.equal(dsm.calls.slice(n).filter(c => c.api === 'SYNO.Core.AppPriv.Rule').length, 0);
+});
+
+test('if DSM refuses the rule the shortcut is kept, the error is reported, and sync later fixes it', async (t) => {
+  const { call, dsm } = await setup(t);
+  dsm.failPriv = true;
+  const r = await call('POST', '/api/shortcuts', { body: { title: 'A', url: 'https://a.example/' } });
+  assert.equal(r.status, 502); assert.match(r.json.error, /DSM refused/);
+  assert.equal((await call('GET', '/api/shortcuts')).json.length, 1);
+  dsm.failPriv = false;
+  assert.equal((await call('POST', '/api/sync')).status, 200);
+  assert.equal(dsm.rules.size, 1);
+});
+
+test('audience is validated; an old database without the column is upgraded in place', async (t) => {
+  const { call } = await setup(t);
+  assert.equal((await call('POST', '/api/shortcuts', { body: { title: 'A', url: 'https://a.example/', audience: 'root' } })).status, 400);
+  const { DatabaseSync } = require('node:sqlite');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'csold-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const old = new DatabaseSync(path.join(dir, 'db'));
+  old.exec("CREATE TABLE shortcuts(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '', url TEXT NOT NULL); INSERT INTO shortcuts(title,url) VALUES('Old','https://old.example/')");
+  old.close();
+  fs.mkdirSync(path.join(dir, 'app'));
+  const app = createApp({ base: '/custom-shortcuts', db: path.join(dir, 'db'), uiDir: path.join(dir, 'app'), baseConfig: path.join(SRC, 'app/config'), web: path.join(SRC, 'web'), socket: '' });
+  t.after(() => app.close());
+  app.regenerate();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'app/config'), 'utf8'))['.url']['SYNO.SDS.CustomShortcuts.S1'].title, 'Old');
 });

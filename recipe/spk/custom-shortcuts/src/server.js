@@ -39,14 +39,17 @@ class HttpError extends Error { constructor(status, message) { super(message); t
 function createApp(opts) {
   const db = new DatabaseSync(opts.db);
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
-    CREATE TABLE IF NOT EXISTS shortcuts(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '', url TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS shortcuts(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '', url TEXT NOT NULL, audience TEXT NOT NULL DEFAULT 'admins');
     CREATE TABLE IF NOT EXISTS icons(shortcut_id INTEGER NOT NULL REFERENCES shortcuts(id) ON DELETE CASCADE, size INTEGER NOT NULL, png BLOB NOT NULL, PRIMARY KEY(shortcut_id,size));`);
+  if (!db.prepare('PRAGMA table_info(shortcuts)').all().some(c => c.name === 'audience')) {   // database from before audiences existed
+    db.exec("ALTER TABLE shortcuts ADD COLUMN audience TEXT NOT NULL DEFAULT 'admins'");
+  }
   const q = {
-    list: db.prepare('SELECT id,title,descr,url FROM shortcuts ORDER BY title COLLATE NOCASE,id'),
-    one: db.prepare('SELECT id,title,descr,url FROM shortcuts WHERE id=?'),
+    list: db.prepare('SELECT id,title,descr,url,audience FROM shortcuts ORDER BY title COLLATE NOCASE,id'),
+    one: db.prepare('SELECT id,title,descr,url,audience FROM shortcuts WHERE id=?'),
     count: db.prepare('SELECT COUNT(*) n FROM shortcuts'),
-    ins: db.prepare('INSERT INTO shortcuts(title,descr,url) VALUES(?,?,?)'),
-    upd: db.prepare('UPDATE shortcuts SET title=?,descr=?,url=? WHERE id=?'),
+    ins: db.prepare('INSERT INTO shortcuts(title,descr,url,audience) VALUES(?,?,?,?)'),
+    upd: db.prepare('UPDATE shortcuts SET title=?,descr=?,url=?,audience=? WHERE id=?'),
     del: db.prepare('DELETE FROM shortcuts WHERE id=?'),
     icons: db.prepare('SELECT size,png FROM icons WHERE shortcut_id=?'),
     icon: db.prepare('SELECT png FROM icons WHERE shortcut_id=? AND size=?'),
@@ -106,17 +109,18 @@ function createApp(opts) {
     let ok = url.length <= 2000 && /^https?:\/\/\S+$/i.test(url);
     if (ok) { try { new URL(url); } catch { ok = false; } }
     if (!ok) throw new HttpError(400, 'url must be a valid http:// or https:// address');
-    return { title, desc: desc.trim(), url, icons: decodeIcons(b.icons) };
+    if (b.audience !== undefined && b.audience !== 'admins' && b.audience !== 'everyone') throw new HttpError(400, 'audience must be admins or everyone');
+    return { title, desc: desc.trim(), url, audience: b.audience, icons: decodeIcons(b.icons) };
   }
   const storeIcons = (id, icons) => { q.delIcons.run(id); for (const [s, png] of icons) q.putIcon.run(id, s, png); };
   const dataUrl = (png) => 'data:image/png;base64,' + Buffer.from(png).toString('base64');
   function view(r) {
     const p = q.icon.get(r.id, 48);
-    return { id: r.id, title: r.title, desc: r.descr, url: r.url, icon: p ? dataUrl(p.png) : null };
+    return { id: r.id, title: r.title, desc: r.descr, url: r.url, audience: r.audience, icon: p ? dataUrl(p.png) : null };
   }
   function create(sc) {
     if (q.count.get().n >= MAX_SHORTCUTS) throw new HttpError(400, `at most ${MAX_SHORTCUTS} shortcuts`);
-    const id = Number(q.ins.run(sc.title, sc.desc, sc.url).lastInsertRowid);
+    const id = Number(q.ins.run(sc.title, sc.desc, sc.url, sc.audience || 'admins').lastInsertRowid);
     if (sc.icons) storeIcons(id, sc.icons);
     return id;
   }
@@ -155,7 +159,7 @@ function createApp(opts) {
       try {
         const r = await dsmGet(t, { Cookie: `id=${sid[1]}`, 'X-SYNO-TOKEN': token });
         const s = r && r.data && r.data.Session;
-        if (s && s.user) value = { user: String(s.user), isAdmin: s.is_admin === true };
+        if (s && s.user) value = { user: String(s.user), isAdmin: s.is_admin === true, sid: sid[1], token };
         reached = true; break;
       } catch { /* try the next port */ }
     }
@@ -164,6 +168,50 @@ function createApp(opts) {
     cache.set(key, { value, until: Date.now() + 5000 });
     return value;
   }
+
+  // ---- who may launch each shortcut -------------------------------------------------------------------------------
+  // DSM hides an app until a privilege rule allows it. For packages DSM creates those rules at install time, but
+  // shortcuts are added later, so the backend asks DSM (as the administrator who is making the change) to set them.
+  const appId = (id) => PREFIX + id;
+  const ENTITY = { admins: { entity_type: 'group', entity_name: 'administrators' }, everyone: { entity_type: 'everyone', entity_name: 'everyone' } };
+  function dsmPost(creds, params) {
+    return new Promise((resolve, reject) => {
+      const body = new URLSearchParams(params).toString();
+      const attempt = (targets) => {
+        const t = targets.shift();
+        if (!t) return reject(new HttpError(503, 'DSM did not answer'));
+        const mod = t.protocol === 'https:' ? https : http;
+        const r = mod.request(new URL('/webapi/entry.cgi', t), { method: 'POST', rejectUnauthorized: false, timeout: 15000,
+          headers: { Cookie: `id=${creds.sid}`, 'X-SYNO-TOKEN': creds.token, 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) } }, (res) => {
+          const chunks = [];
+          res.on('data', c => chunks.push(c));
+          res.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new HttpError(502, 'unreadable answer from DSM')); } });
+        });
+        r.on('timeout', () => r.destroy(new Error('timeout')));
+        r.on('error', () => attempt(targets));
+        r.end(body);
+      };
+      attempt(dsmTargets());
+    });
+  }
+  async function ruleCall(creds, method, rules) {
+    if (!rules.length) return;
+    const r = await dsmPost(creds, { api: 'SYNO.Core.AppPriv.Rule', method, version: '1', rules: JSON.stringify(rules) });
+    if (!r || r.success !== true) throw new HttpError(502, `DSM refused to ${method} app privileges (${r && r.error ? 'error ' + r.error.code : 'no answer'})`);
+  }
+  // grant: [{id, audience}] get exactly one rule (the other is removed); gone: [id] lose both
+  async function applyPrivileges(creds, grant, gone = []) {
+    const del = [], set = [];
+    for (const g of grant) {
+      const other = g.audience === 'everyone' ? 'admins' : 'everyone';
+      del.push({ ...ENTITY[other], app_id: appId(g.id) });
+      set.push({ ...ENTITY[g.audience], app_id: appId(g.id), allow_ip: ['0.0.0.0'] });
+    }
+    for (const id of gone) for (const e of Object.values(ENTITY)) del.push({ ...e, app_id: appId(id) });
+    await ruleCall(creds, 'delete', del);
+    await ruleCall(creds, 'set', set);
+  }
+  const grantsFor = (ids) => ids.map(id => ({ id, audience: q.one.get(id).audience }));
 
   // ---- HTTP -------------------------------------------------------------------------------------------------
   const json = (res, status, body) => {
@@ -200,13 +248,14 @@ function createApp(opts) {
     }
     const sess = await session(req);
     if (!sess) throw new HttpError(401, 'not signed in to DSM');
-    if (p === '/api/me' && req.method === 'GET') return json(res, 200, sess);
+    if (p === '/api/me' && req.method === 'GET') return json(res, 200, { user: sess.user, isAdmin: sess.isAdmin });
     if (!sess.isAdmin) throw new HttpError(403, 'DSM administrator required');
 
     if (p === '/api/shortcuts' && req.method === 'GET') return json(res, 200, q.list.all().map(view));
     if (p === '/api/shortcuts' && req.method === 'POST') {
       const sc = parseShortcut(await readBody(req));
       const id = tx(() => create(sc)); regenerate();
+      await applyPrivileges(sess, grantsFor([id]));
       return json(res, 201, { id });
     }
     const m = /^\/api\/shortcuts\/(\d{1,9})$/.exec(p);
@@ -215,15 +264,17 @@ function createApp(opts) {
       if (!q.one.get(id)) throw new HttpError(404, 'no such shortcut');
       if (req.method === 'PUT') {
         const sc = parseShortcut(await readBody(req));
-        tx(() => { q.upd.run(sc.title, sc.desc, sc.url, id); if (sc.icons) storeIcons(id, sc.icons); }); regenerate();
+        const cur = q.one.get(id);
+        tx(() => { q.upd.run(sc.title, sc.desc, sc.url, sc.audience || cur.audience, id); if (sc.icons) storeIcons(id, sc.icons); }); regenerate();
+        await applyPrivileges(sess, grantsFor([id]));
         return json(res, 200, { id });
       }
-      if (req.method === 'DELETE') { tx(() => q.del.run(id)); regenerate(); return json(res, 200, { id }); }
+      if (req.method === 'DELETE') { tx(() => q.del.run(id)); regenerate(); await applyPrivileges(sess, [], [id]); return json(res, 200, { id }); }
     }
     if (p === '/api/export' && req.method === 'GET') {
       const out = q.list.all().map(r => {
         const icons = {}; for (const i of q.icons.all(r.id)) icons[String(i.size)] = dataUrl(i.png);
-        return { title: r.title, desc: r.descr, url: r.url, icons: Object.keys(icons).length === ICON_SIZES.length ? icons : undefined };
+        return { title: r.title, desc: r.descr, url: r.url, audience: r.audience, icons: Object.keys(icons).length === ICON_SIZES.length ? icons : undefined };
       });
       return json(res, 200, { format: 'custom-shortcuts', version: 1, shortcuts: out });
     }
@@ -232,8 +283,14 @@ function createApp(opts) {
       if (!b || b.format !== 'custom-shortcuts' || !Array.isArray(b.shortcuts)) throw new HttpError(400, 'not a Custom Shortcuts export');
       const list = b.shortcuts.map(parseShortcut);
       if (q.count.get().n + list.length > MAX_SHORTCUTS) throw new HttpError(400, `at most ${MAX_SHORTCUTS} shortcuts`);
-      tx(() => { for (const sc of list) create(sc); }); regenerate();
+      const ids = tx(() => list.map(sc => create(sc))); regenerate();
+      await applyPrivileges(sess, grantsFor(ids));
       return json(res, 200, { imported: list.length });
+    }
+    if (p === '/api/sync' && req.method === 'POST') {   // re-apply every rule: heals shortcuts whose rule was lost
+      const ids = q.list.all().map(r => r.id);
+      await applyPrivileges(sess, grantsFor(ids));
+      return json(res, 200, { synced: ids.length });
     }
     throw new HttpError(404, 'not found');
   }

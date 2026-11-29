@@ -18,7 +18,7 @@
 </header>
 <p id="status" role="status" hidden></p>
 <main>
-  <p id="hint" class="hint">Shortcuts appear in the DSM main menu for every user. Drag one from the main menu to the desktop to pin it there.</p>
+  <p id="hint" class="hint">Each shortcut appears in the DSM main menu for the people you choose: administrators only, or everyone. Drag one from the main menu to the desktop to pin it there. DSM sorts the menu by title.</p>
   <ul id="list" class="list"></ul>
   <p id="empty" class="empty" hidden>No shortcuts yet. Add one to get started.</p>
 </main>
@@ -29,6 +29,12 @@
     <label>Title <input id="fTitle" maxlength="60" required></label>
     <label>Description <input id="fDesc" maxlength="200" placeholder="Optional"></label>
     <label>Address <input id="fUrl" type="url" placeholder="https://app.example.com/" required></label>
+    <label>Visible to
+      <select id="fAudience">
+        <option value="admins">Administrators only</option>
+        <option value="everyone">Everyone</option>
+      </select>
+    </label>
     <fieldset>
       <legend>Icon</legend>
       <div class="iconrow">

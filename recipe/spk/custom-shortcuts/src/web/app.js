@@ -36,7 +36,7 @@
       edit.onclick = function () { openEditor(it); };
       del.onclick = function () { remove(it); };
       ul.appendChild(h('li', { 'class': 'item' }, icon,
-        h('div', { 'class': 'text' }, h('div', { 'class': 'name', text: it.title }),
+        h('div', { 'class': 'text' }, h('div', { 'class': 'name' }, document.createTextNode(it.title), h('span', { 'class': 'badge', text: it.audience === 'everyone' ? 'Everyone' : 'Administrators' })),
           h('div', { 'class': 'meta', text: (it.desc ? it.desc + ' · ' : '') + it.url })),
         h('div', { 'class': 'btns' }, edit, del)));
     });
@@ -102,6 +102,7 @@
     state.editing = it || null; state.icons = null; state.iconTouched = false; formError('');
     $('editorTitle').textContent = it ? 'Edit shortcut' : 'Add shortcut';
     $('fTitle').value = it ? it.title : ''; $('fDesc').value = it ? it.desc : ''; $('fUrl').value = it ? it.url : '';
+    $('fAudience').value = it ? it.audience : 'admins';
     var p = $('preview').getContext('2d'); p.clearRect(0, 0, 64, 64);
     if (it && it.icon) { var img = new Image(); img.onload = function () { p.drawImage(img, 0, 0, 64, 64); }; img.src = it.icon; }
     $('iconNote').textContent = it ? 'Leave the icon as it is, or choose a new one.' : 'Square images work best. They are resized in your browser. Without a choice, a letter tile is used.';
@@ -111,13 +112,17 @@
   $('cancel').onclick = function () { $('editor').close(); };
   $('form').onsubmit = function (ev) {
     ev.preventDefault(); formError('');
-    var body = { title: $('fTitle').value.trim(), desc: $('fDesc').value.trim(), url: $('fUrl').value.trim() };
+    var body = { title: $('fTitle').value.trim(), desc: $('fDesc').value.trim(), url: $('fUrl').value.trim(), audience: $('fAudience').value };
     if (!state.editing && !state.iconTouched) setIcons(masterFromTile(firstLetter(), $('fColor').value));
     if (state.iconTouched) body.icons = state.icons;
     $('save').disabled = true;
     var req = state.editing ? api('PUT', 'shortcuts/' + state.editing.id, body) : api('POST', 'shortcuts', body);
     req.then(function () { $('editor').close(); say('Saved. The DSM main menu updates when you reload the page.'); return load(); })
-      .catch(function (e) { formError(e.message); })
+      .catch(function (e) {
+        // a 502 means the shortcut was stored but DSM would not update who can see it: show it, the list is current
+        if (e.status === 502) { $('editor').close(); say(e.message + '. The shortcut is saved; reopen this window to retry.', true); return load(); }
+        formError(e.message);
+      })
       .then(function () { $('save').disabled = false; });
   };
   function remove(it) {
@@ -145,6 +150,10 @@
   if (!token) { say('Open Custom Shortcuts from the DSM main menu.', true); return; }
   api('GET', 'me').then(function (me) {
     if (!me.isAdmin) { say('Only DSM administrators can manage shortcuts. You are signed in as ' + me.user + '.', true); $('hint').hidden = true; return; }
-    enable(true); return load();
+    enable(true);
+    return load().then(function () {
+      // re-apply who may see each shortcut: heals any rule DSM lost, costs two quick calls
+      return api('POST', 'sync').catch(function (e) { say('Could not update who can see the shortcuts: ' + e.message, true); });
+    });
   }).catch(function (e) { say(e.status === 401 ? 'Your DSM session has expired. Reload the page.' : e.message, true); });
 })();
