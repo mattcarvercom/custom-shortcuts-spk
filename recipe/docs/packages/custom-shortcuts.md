@@ -16,17 +16,20 @@ Add your own shortcuts to the DSM main menu: a link to your router, a self-hoste
 
 Open **Custom Shortcuts** from the DSM main menu (administrators only).
 
-- **Add shortcut:** a title, an address (`http://` or `https://`), an icon and an optional comment (a note for yourself, shown only in the list). The list shows a count and a live filter. Choose an image (any size; it is resized in your browser) or a colored letter tile.
+- **Add shortcut:** a title, an address (`http://` or `https://`), who can see it (administrators only, or everyone), an icon and an optional comment (a note for yourself, shown only in the list). Choose an image (any size; it is resized in your browser) or a colored letter tile. Every field has a **?** help hover, and fields are checked as you type: Save stays disabled until everything is valid.
+- **Count and filter:** the list shows how many shortcuts you have and a live filter over title, address and comment.
 - **Edit / Delete:** change or remove a shortcut at any time.
-- **Export / Import:** save your shortcuts, icons included, to a JSON file and load them on another NAS.
+- **Export / Import:** save your shortcuts, icons included, to a versioned JSON file (`schemaVersion`) and load them on another NAS. Import adds to the existing shortcuts and refuses files from a newer, unknown schema.
 
-Shortcuts show up in the main menu for every DSM user, in alphabetical order. Reload the DSM page to see changes. Drag a shortcut from the main menu to the desktop to pin it there. Clicking one opens the address in a new browser tab.
+Reload the DSM page to see changes. Drag icons in the main menu to reorder them, or drag one to the desktop to pin it there; both are DSM features and are remembered per user. Clicking a shortcut opens its address in a new browser tab. Note that DSM's own hover text for a menu entry reads "[Running]"; that comes from DSM and does not describe the target website.
 
 ## How it works
 
 - A small service (Synology's Node.js, running as the package user) keeps the list in a SQLite database and writes DSM's application config and icon files from it. DSM picks the change up on the next page load.
 - The management window talks to that service through DSM's own web server (`web-config` / `app-portal`), so nothing new listens on the network.
 - Every request is checked against DSM: the browser's session and sync token must belong to an administrator, otherwise nothing is read or changed.
+- DSM only shows a menu entry once a privilege rule allows it, so when an administrator saves a shortcut the service asks DSM (`SYNO.Core.AppPriv.Rule`) to allow it for the administrators group or for everyone, using that administrator's own session. The service holds no credentials of its own and never runs as root. Deleting a shortcut removes its rule.
+- Text fields reject control, invisible and direction-changing characters and `<` `>`; addresses must be plain `http(s)` URLs without embedded credentials. The browser and the service apply the same rules (one shared file).
 
 ## Data
 
