@@ -1,0 +1,172 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createApp, ICON_SIZES } = require('../recipe/spk/custom-shortcuts/src/server.js');
+
+const SRC = path.join(__dirname, '../recipe/spk/custom-shortcuts/src');
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const icons = () => Object.fromEntries(ICON_SIZES.map(s => [String(s), PNG]));
+
+// Mock DSM: like the real Initdata, it only reveals the user when cookie id AND X-SYNO-TOKEN both match a session.
+const SESSIONS = { adm: { token: 'tok-adm', user: 'boss', is_admin: true }, usr: { token: 'tok-usr', user: 'pleb', is_admin: false } };
+function mockDsm() {
+  return http.createServer((req, res) => {
+    const sid = /id=([^;]+)/.exec(req.headers.cookie || '');
+    const s = sid && SESSIONS[sid[1]];
+    const ok = s && req.headers['x-syno-token'] === s.token;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ success: true, data: { Session: ok ? { user: s.user, is_admin: s.is_admin } : { is_admin: false } } }));
+  });
+}
+
+async function setup(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-'));
+  const dsm = mockDsm(); await new Promise(r => dsm.listen(0, '127.0.0.1', r));
+  const ui = path.join(dir, 'app'); fs.mkdirSync(ui);
+  const baseConfig = path.join(dir, 'base.json');
+  fs.writeFileSync(baseConfig, fs.readFileSync(path.join(SRC, 'app/config')));
+  const socket = path.join(dir, 's.sock');
+  const app = createApp({ base: '/custom-shortcuts', db: path.join(dir, 'db.sqlite'), uiDir: ui, baseConfig, web: path.join(SRC, 'web'), socket,
+    dsmUrl: `http://127.0.0.1:${dsm.address().port}` });
+  app.regenerate();
+  await new Promise(r => app.server.listen(socket, r));
+  t.after(() => { app.close(); dsm.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const call = (method, p, { as = 'adm', body, headers = {}, raw } = {}) => new Promise((resolve, reject) => {
+    const h = {};
+    if (as) { h.Cookie = `id=${as}`; if (SESSIONS[as]) h['X-SYNO-TOKEN'] = SESSIONS[as].token; }
+    Object.assign(h, headers);   // explicit headers win, so tests can drop or corrupt the token
+    let payload;
+    if (body !== undefined || raw !== undefined) { payload = raw ?? JSON.stringify(body); h['Content-Type'] = 'application/json'; h['Content-Length'] = Buffer.byteLength(payload); }
+    const req = http.request({ socketPath: socket, path: '/custom-shortcuts' + p, method, headers: h }, (res) => {
+      const c = []; res.on('data', d => c.push(d));
+      res.on('end', () => { const text = Buffer.concat(c).toString(); let j; try { j = JSON.parse(text); } catch { /* not json */ } resolve({ status: res.statusCode, json: j, text, headers: res.headers }); });
+    });
+    req.on('error', reject); req.end(payload);
+  });
+  const config = () => JSON.parse(fs.readFileSync(path.join(ui, 'config'), 'utf8'));
+  const images = () => fs.existsSync(path.join(ui, 'images')) ? fs.readdirSync(path.join(ui, 'images')).sort() : [];
+  return { call, config, images, ui };
+}
+
+test('serves the page publicly with a strict CSP; everything under /api needs DSM', async (t) => {
+  const { call } = await setup(t);
+  const page = await call('GET', '/', { as: null });
+  assert.equal(page.status, 200);
+  assert.match(page.headers['content-security-policy'], /script-src 'self'/);
+  assert.equal((await call('GET', '/api/shortcuts', { as: null })).status, 401);
+  assert.equal((await call('GET', '/nope', { as: null })).status, 404);
+});
+
+test('a cookie without the sync token (CSRF) or with a bogus session is rejected', async (t) => {
+  const { call } = await setup(t);
+  assert.equal((await call('GET', '/api/shortcuts', { as: 'adm', headers: { 'X-SYNO-TOKEN': '' } })).status, 401);
+  assert.equal((await call('GET', '/api/shortcuts', { as: 'adm', headers: { 'X-SYNO-TOKEN': 'wrong' } })).status, 401);
+  assert.equal((await call('GET', '/api/shortcuts', { as: 'bogus' })).status, 401);
+});
+
+test('a signed-in non-administrator can see who they are but cannot read or change anything', async (t) => {
+  const { call, config } = await setup(t);
+  assert.deepEqual((await call('GET', '/api/me', { as: 'usr' })).json, { user: 'pleb', isAdmin: false });
+  for (const [m, p, body] of [['GET', '/api/shortcuts'], ['POST', '/api/shortcuts', { title: 'x', url: 'https://x.example/' }], ['DELETE', '/api/shortcuts/1'], ['GET', '/api/export']]) {
+    assert.equal((await call(m, p, { as: 'usr', body })).status, 403, `${m} ${p}`);
+  }
+  assert.equal(config()['.url'], undefined);
+});
+
+test('administrator CRUD writes DSM config and icon files; delete cleans up', async (t) => {
+  const { call, config, images } = await setup(t);
+  assert.ok(config()['custom-shortcuts.js'], 'manager app entries are kept');
+  const c = await call('POST', '/api/shortcuts', { body: { title: 'Gitea', desc: 'Git', url: 'https://gitea.example/', icons: icons() } });
+  assert.equal(c.status, 201);
+  const id = c.json.id;
+  const e = config()['.url'][`SYNO.SDS.CustomShortcuts.S${id}`];
+  assert.deepEqual({ t: e.title, ty: e.type, u: e.url, i: e.icon, a: e.allUsers }, { t: 'Gitea', ty: 'url', u: 'https://gitea.example/', i: `images/s${id}_{0}.png`, a: true });
+  assert.deepEqual(images().filter(f => f.startsWith('s')), ICON_SIZES.map(s => `s${id}_${s}.png`).sort());
+  const list = (await call('GET', '/api/shortcuts')).json;
+  assert.equal(list.length, 1); assert.match(list[0].icon, /^data:image\/png;base64,/);
+  // update without icons keeps them; with a new title it changes the config
+  assert.equal((await call('PUT', `/api/shortcuts/${id}`, { body: { title: 'Gitea 2', url: 'https://g.example/' } })).status, 200);
+  assert.equal(config()['.url'][`SYNO.SDS.CustomShortcuts.S${id}`].title, 'Gitea 2');
+  assert.equal(images().filter(f => f.startsWith('s')).length, ICON_SIZES.length);
+  assert.equal((await call('DELETE', `/api/shortcuts/${id}`)).status, 200);
+  assert.equal(config()['.url'], undefined);
+  assert.deepEqual(images().filter(f => f.startsWith('s')), []);
+  assert.equal((await call('DELETE', `/api/shortcuts/${id}`)).status, 404);
+});
+
+test('shortcut without icons falls back to the package icon', async (t) => {
+  const { call, config } = await setup(t);
+  const { json } = await call('POST', '/api/shortcuts', { body: { title: 'Plain', url: 'http://nas.local:8080/x' } });
+  assert.equal(config()['.url'][`SYNO.SDS.CustomShortcuts.S${json.id}`].icon, 'images/custom-shortcuts-{0}.png');
+});
+
+test('input validation', async (t) => {
+  const { call, config } = await setup(t);
+  const bad = [
+    { title: '', url: 'https://a.example/' }, { title: 'x'.repeat(61), url: 'https://a.example/' },
+    { title: 'a', url: 'javascript:alert(1)' }, { title: 'a', url: 'ftp://a.example/' }, { title: 'a', url: 'https://a b' },
+    { title: 'a', url: 'https://a.example/', desc: 'd'.repeat(201) }, { title: 'a', url: 'https://a.example/', desc: 5 },
+    { title: 'a', url: 'https://a.example/', icons: { 16: PNG } },
+    { title: 'a', url: 'https://a.example/', icons: { ...icons(), 48: 'data:image/png;base64,AAAAAAAAAAAAAAAA' } },
+    { title: 'a', url: 'https://a.example/', icons: { ...icons(), 48: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' } },
+    'text', null, [],
+  ];
+  for (const body of bad) assert.equal((await call('POST', '/api/shortcuts', { body })).status, 400, JSON.stringify(body).slice(0, 80));
+  assert.equal((await call('POST', '/api/shortcuts', { raw: '{nope' })).status, 400);
+  assert.equal((await call('POST', '/api/shortcuts', { body: { title: 'a', url: 'https://a/' }, headers: {} , raw: 'x=1' })).status, 400);
+  assert.equal(config()['.url'], undefined);
+});
+
+test('content type and size limits', async (t) => {
+  const { call } = await setup(t);
+  const r = await call('POST', '/api/shortcuts', { body: {}, headers: {} });
+  assert.equal(r.status, 400);
+  const big = await call('POST', '/api/shortcuts', { raw: JSON.stringify({ title: 'a', url: 'https://a.example/', pad: 'x'.repeat(3.2 * 1024 * 1024) }) }).catch(e => ({ status: e.code }));
+  assert.ok([413, 'ECONNRESET', 'EPIPE'].includes(big.status), String(big.status));
+});
+
+test('XSS-shaped titles are stored as plain text and the config stays valid JSON', async (t) => {
+  const { call, config } = await setup(t);
+  const title = '<img src=x onerror=alert(1)>"\\';
+  const { json } = await call('POST', '/api/shortcuts', { body: { title, url: 'https://a.example/?q="1"&x=<y>' } });
+  assert.equal(config()['.url'][`SYNO.SDS.CustomShortcuts.S${json.id}`].title, title);
+});
+
+test('export then import round-trips, including icons', async (t) => {
+  const { call, config } = await setup(t);
+  await call('POST', '/api/shortcuts', { body: { title: 'B', url: 'https://b.example/', icons: icons() } });
+  await call('POST', '/api/shortcuts', { body: { title: 'A', url: 'https://a.example/' } });
+  const exp = (await call('GET', '/api/export')).json;
+  assert.equal(exp.shortcuts.length, 2);
+  for (const s of (await call('GET', '/api/shortcuts')).json) await call('DELETE', `/api/shortcuts/${s.id}`);
+  assert.equal(config()['.url'], undefined);
+  assert.equal((await call('POST', '/api/import', { body: exp })).json.imported, 2);
+  const list = (await call('GET', '/api/shortcuts')).json;
+  assert.deepEqual(list.map(s => s.title), ['A', 'B']);   // listed alphabetically, like DSM's menu
+  assert.equal(list[1].icon !== null, true);
+  assert.equal((await call('POST', '/api/import', { body: { format: 'other', shortcuts: [] } })).status, 400);
+  assert.equal((await call('POST', '/api/import', { body: { format: 'custom-shortcuts', shortcuts: [{ title: '', url: 'x' }] } })).status, 400);
+  assert.equal((await call('GET', '/api/shortcuts')).json.length, 2, 'a bad import changes nothing');
+});
+
+test('started under umask 000 (as the DSM service wrapper does), only the socket is world-accessible', async (t) => {
+  const { spawn } = require('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'csm-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'app'));
+  const socket = path.join(dir, 's.sock');
+  const child = spawn('sh', ['-c', 'umask 000; exec "$0" "$@"', process.execPath, path.join(SRC, 'server.js'), '--socket', socket,
+    '--db', path.join(dir, 'db.sqlite'), '--ui-dir', path.join(dir, 'app'), '--base-config', path.join(SRC, 'app/config'), '--web', path.join(SRC, 'web')]);
+  t.after(() => child.kill());
+  for (let i = 0; i < 100 && !fs.existsSync(socket); i++) await new Promise(r => setTimeout(r, 50));
+  assert.ok(fs.existsSync(socket), 'server started');
+  const mode = (f) => fs.statSync(f).mode & 0o777;
+  assert.equal(mode(socket), 0o666);
+  assert.equal(mode(path.join(dir, 'app/config')), 0o644);
+  assert.equal(mode(path.join(dir, 'app/images')), 0o755);
+  assert.equal(mode(path.join(dir, 'db.sqlite')) & 0o002, 0, 'database not world-writable');
+});

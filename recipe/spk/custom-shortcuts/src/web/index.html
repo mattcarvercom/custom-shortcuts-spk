@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Custom Shortcuts</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Custom Shortcuts</h1>
+  <div class="actions">
+    <button id="add" class="primary" disabled>Add shortcut</button>
+    <button id="export" disabled>Export</button>
+    <button id="import" disabled>Import</button>
+    <input id="importFile" type="file" accept="application/json,.json" hidden>
+  </div>
+</header>
+<p id="status" role="status" hidden></p>
+<main>
+  <p id="hint" class="hint">Shortcuts appear in the DSM main menu for every user. Drag one from the main menu to the desktop to pin it there.</p>
+  <ul id="list" class="list"></ul>
+  <p id="empty" class="empty" hidden>No shortcuts yet. Add one to get started.</p>
+</main>
+
+<dialog id="editor">
+  <form id="form" method="dialog" autocomplete="off">
+    <h2 id="editorTitle">Add shortcut</h2>
+    <label>Title <input id="fTitle" maxlength="60" required></label>
+    <label>Description <input id="fDesc" maxlength="200" placeholder="Optional"></label>
+    <label>Address <input id="fUrl" type="url" placeholder="https://app.example.com/" required></label>
+    <fieldset>
+      <legend>Icon</legend>
+      <div class="iconrow">
+        <canvas id="preview" width="64" height="64" aria-label="Icon preview"></canvas>
+        <div class="iconctl">
+          <button type="button" id="pick">Choose image…</button>
+          <input id="iconFile" type="file" accept="image/*" hidden>
+          <span class="or">or a letter tile:</span>
+          <input id="fColor" type="color" value="#3b6fd4" aria-label="Tile color">
+          <button type="button" id="tile">Use letter tile</button>
+        </div>
+      </div>
+      <p class="hint small" id="iconNote">Square images work best. They are resized in your browser.</p>
+    </fieldset>
+    <p id="formError" class="error" role="alert" hidden></p>
+    <div class="buttons">
+      <button type="button" id="cancel">Cancel</button>
+      <button type="submit" id="save" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,150 @@
+'use strict';
+(function () {
+  var BASE = location.pathname.replace(/[^/]*$/, '');               // /custom-shortcuts/
+  var SIZES = [16, 24, 32, 48, 64, 72, 256];
+  var token = new URLSearchParams(location.hash.slice(1)).get('t') || '';
+  if (token) history.replaceState(null, '', location.pathname);       // keep the token out of the address bar
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { items: [], editing: null, icons: null, iconTouched: false };
+
+  function h(tag, props) {
+    var el = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) { if (k === 'text') el.textContent = props[k]; else el.setAttribute(k, props[k]); });
+    for (var i = 2; i < arguments.length; i++) if (arguments[i]) el.appendChild(arguments[i]);
+    return el;
+  }
+  function say(msg, isError) { var s = $('status'); s.hidden = !msg; s.textContent = msg || ''; s.className = isError ? 'error' : ''; }
+
+  function api(method, path, body) {
+    var opts = { method: method, headers: { 'X-SYNO-TOKEN': token }, credentials: 'same-origin' };
+    if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    return fetch(BASE + 'api/' + path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+        return j;
+      });
+    });
+  }
+
+  function enable(on) { ['add', 'export', 'import'].forEach(function (id) { $(id).disabled = !on; }); }
+
+  function render() {
+    var ul = $('list'); ul.textContent = '';
+    state.items.forEach(function (it) {
+      var icon = it.icon ? h('img', { src: it.icon, alt: '' }) : h('div', { 'class': 'noicon' });
+      var edit = h('button', { type: 'button', text: 'Edit' }), del = h('button', { type: 'button', 'class': 'danger', text: 'Delete' });
+      edit.onclick = function () { openEditor(it); };
+      del.onclick = function () { remove(it); };
+      ul.appendChild(h('li', { 'class': 'item' }, icon,
+        h('div', { 'class': 'text' }, h('div', { 'class': 'name', text: it.title }),
+          h('div', { 'class': 'meta', text: (it.desc ? it.desc + ' · ' : '') + it.url })),
+        h('div', { 'class': 'btns' }, edit, del)));
+    });
+    $('empty').hidden = state.items.length > 0;
+  }
+  function load() {
+    return api('GET', 'shortcuts').then(function (list) { state.items = list; render(); });
+  }
+
+  // ---- icons: everything is drawn in the browser, the server only stores PNGs ----------------------------------
+  function canvasFor(size) { var c = document.createElement('canvas'); c.width = c.height = size; return c; }
+  function sizedFrom(master) {
+    var out = {};
+    SIZES.forEach(function (s) {
+      var c = canvasFor(s), x = c.getContext('2d');
+      x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+      x.drawImage(master, 0, 0, s, s);
+      out[String(s)] = c.toDataURL('image/png');
+    });
+    return out;
+  }
+  function masterFromImage(img) {
+    var c = canvasFor(256), x = c.getContext('2d');
+    var r = Math.min(256 / img.naturalWidth, 256 / img.naturalHeight) || 1;
+    var w = img.naturalWidth * r, hgt = img.naturalHeight * r;
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(img, (256 - w) / 2, (256 - hgt) / 2, w, hgt);
+    return c;
+  }
+  function masterFromTile(letter, color) {
+    var c = canvasFor(256), x = c.getContext('2d');
+    x.fillStyle = color; x.beginPath();
+    if (x.roundRect) x.roundRect(0, 0, 256, 256, 56); else x.rect(0, 0, 256, 256);
+    x.fill();
+    x.fillStyle = '#fff'; x.font = '600 150px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText((letter || '?').toUpperCase(), 128, 138);
+    return c;
+  }
+  function setIcons(master) {
+    state.icons = sizedFrom(master); state.iconTouched = true;
+    var p = $('preview').getContext('2d'); p.clearRect(0, 0, 64, 64); p.drawImage(master, 0, 0, 64, 64);
+  }
+  function firstLetter() { var t = $('fTitle').value.trim(); return t ? Array.from(t)[0] : '?'; }
+
+  $('pick').onclick = function () { $('iconFile').click(); };
+  $('iconFile').onchange = function () {
+    var f = this.files[0]; this.value = '';
+    if (!f) return;
+    var fr = new FileReader();
+    fr.onload = function () {
+      var img = new Image();
+      img.onload = function () { try { setIcons(masterFromImage(img)); } catch (e) { formError('Could not use that image.'); } };
+      img.onerror = function () { formError('That file is not an image the browser can read.'); };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(f);
+  };
+  $('tile').onclick = function () { setIcons(masterFromTile(firstLetter(), $('fColor').value)); };
+
+  // ---- editor ---------------------------------------------------------------------------------------------------
+  function formError(msg) { var e = $('formError'); e.hidden = !msg; e.textContent = msg || ''; }
+  function openEditor(it) {
+    state.editing = it || null; state.icons = null; state.iconTouched = false; formError('');
+    $('editorTitle').textContent = it ? 'Edit shortcut' : 'Add shortcut';
+    $('fTitle').value = it ? it.title : ''; $('fDesc').value = it ? it.desc : ''; $('fUrl').value = it ? it.url : '';
+    var p = $('preview').getContext('2d'); p.clearRect(0, 0, 64, 64);
+    if (it && it.icon) { var img = new Image(); img.onload = function () { p.drawImage(img, 0, 0, 64, 64); }; img.src = it.icon; }
+    $('iconNote').textContent = it ? 'Leave the icon as it is, or choose a new one.' : 'Square images work best. They are resized in your browser. Without a choice, a letter tile is used.';
+    $('editor').showModal(); $('fTitle').focus();
+  }
+  $('add').onclick = function () { openEditor(null); };
+  $('cancel').onclick = function () { $('editor').close(); };
+  $('form').onsubmit = function (ev) {
+    ev.preventDefault(); formError('');
+    var body = { title: $('fTitle').value.trim(), desc: $('fDesc').value.trim(), url: $('fUrl').value.trim() };
+    if (!state.editing && !state.iconTouched) setIcons(masterFromTile(firstLetter(), $('fColor').value));
+    if (state.iconTouched) body.icons = state.icons;
+    $('save').disabled = true;
+    var req = state.editing ? api('PUT', 'shortcuts/' + state.editing.id, body) : api('POST', 'shortcuts', body);
+    req.then(function () { $('editor').close(); say('Saved. The DSM main menu updates when you reload the page.'); return load(); })
+      .catch(function (e) { formError(e.message); })
+      .then(function () { $('save').disabled = false; });
+  };
+  function remove(it) {
+    if (!window.confirm('Delete the shortcut "' + it.title + '"?')) return;
+    api('DELETE', 'shortcuts/' + it.id).then(load).then(function () { say('Deleted.'); }).catch(function (e) { say(e.message, true); });
+  }
+
+  // ---- export / import --------------------------------------------------------------------------------------------
+  $('export').onclick = function () {
+    api('GET', 'export').then(function (data) {
+      var a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })), download: 'custom-shortcuts.json' });
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    }).catch(function (e) { say(e.message, true); });
+  };
+  $('import').onclick = function () { $('importFile').click(); };
+  $('importFile').onchange = function () {
+    var f = this.files[0]; this.value = '';
+    if (!f) return;
+    f.text().then(function (t) { return api('POST', 'import', JSON.parse(t)); })
+      .then(function (r) { say('Imported ' + r.imported + ' shortcut' + (r.imported === 1 ? '' : 's') + '.'); return load(); })
+      .catch(function (e) { say(e instanceof SyntaxError ? 'That file is not valid JSON.' : e.message, true); });
+  };
+
+  // ---- start ----------------------------------------------------------------------------------------------------------
+  if (!token) { say('Open Custom Shortcuts from the DSM main menu.', true); return; }
+  api('GET', 'me').then(function (me) {
+    if (!me.isAdmin) { say('Only DSM administrators can manage shortcuts. You are signed in as ' + me.user + '.', true); $('hint').hidden = true; return; }
+    enable(true); return load();
+  }).catch(function (e) { say(e.status === 401 ? 'Your DSM session has expired. Reload the page.' : e.message, true); });
+})();

@@ -1,0 +1,52 @@
+# Custom Shortcuts
+
+Add your own shortcuts to the DSM main menu: a link to your router, a self-hosted app, a dashboard, anything with a web address. A management window lets DSM administrators add, edit and remove shortcuts and give each one an icon. **Uninstalling the package removes every shortcut it created.**
+
+!!! note "Package Information"
+    - **Maintainer**: @mattcarvercom
+    - **Upstream**: [custom-shortcuts-spk](https://github.com/mattcarvercom/custom-shortcuts-spk)
+    - **License**: MIT
+
+## Requirements
+
+- DSM 7.2 or later
+- **Node.js v22** (Synology package, 22.13 or newer), installed automatically as a dependency when Package Center can find it
+
+## Usage
+
+Open **Custom Shortcuts** from the DSM main menu (administrators only).
+
+- **Add shortcut:** a title, an optional description, an address (`http://` or `https://`) and an icon. Choose an image (any size; it is resized in your browser) or a colored letter tile.
+- **Edit / Delete:** change or remove a shortcut at any time.
+- **Export / Import:** save your shortcuts, icons included, to a JSON file and load them on another NAS.
+
+Shortcuts show up in the main menu for every DSM user, in alphabetical order. Reload the DSM page to see changes. Drag a shortcut from the main menu to the desktop to pin it there. Clicking one opens the address in a new browser tab.
+
+## How it works
+
+- A small service (Synology's Node.js, running as the package user) keeps the list in a SQLite database and writes DSM's application config and icon files from it. DSM picks the change up on the next page load.
+- The management window talks to that service through DSM's own web server (`web-config` / `app-portal`), so nothing new listens on the network.
+- Every request is checked against DSM: the browser's session and sync token must belong to an administrator, otherwise nothing is read or changed.
+
+## Data
+
+```
+/var/packages/custom-shortcuts/var/shortcuts.db
+```
+
+The shortcuts live in the database and survive package upgrades. Uninstalling removes the menu entries immediately; DSM keeps the data folder, so reinstalling brings the shortcuts back. Delete `/volume1/@appdata/custom-shortcuts` to remove them permanently.
+
+## Troubleshooting
+
+- **Shortcuts are missing from the menu:** the package must be running (a stopped package hides its menu entries). Start it in Package Center, then reload the DSM page.
+- **"Only DSM administrators can manage shortcuts":** sign in with an administrator account.
+- **"Node.js v22 required" in the log:** install or update the Node.js v22 package from Package Center.
+
+## Architecture Support
+
+One noarch package for DSM 7.2 and later on every CPU that Synology's Node.js v22 package supports (x86_64, aarch64, armv7).
+
+## Getting Help
+
+- [Package issues](https://github.com/mattcarvercom/custom-shortcuts-spk/issues)
+- [SynoCommunity issues](https://github.com/SynoCommunity/spksrc/issues)

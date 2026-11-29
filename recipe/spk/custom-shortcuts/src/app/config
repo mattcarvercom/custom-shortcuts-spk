@@ -1,0 +1,22 @@
+{
+  "custom-shortcuts.js": {
+    "SYNO.SDS.CustomShortcuts.Application": {
+      "type": "app",
+      "desc": "Manage your own main-menu shortcuts",
+      "icon": "images/custom-shortcuts-{0}.png",
+      "texts": "texts",
+      "allUsers": true,
+      "grantPrivilege": "all",
+      "advanceGrantPrivilege": true,
+      "depend": [],
+      "allowMultiInstance": false,
+      "title": "Custom Shortcuts"
+    },
+    "SYNO.SDS.CustomShortcuts.MainWindow": {
+      "type": "lib",
+      "depend": [],
+      "texts": "texts",
+      "icon": "images/custom-shortcuts-{0}.png"
+    }
+  }
+}
