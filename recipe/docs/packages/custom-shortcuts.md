@@ -19,10 +19,10 @@ Open **Custom Shortcuts** from the DSM main menu (administrators only).
 - **Add shortcut:** a title, an address (`http://` or `https://`), who can see it (administrators only, or everyone), an icon and an optional comment (a note for yourself, shown only in the list). Choose an image (any size; it is resized in your browser) or a colored letter tile. Every field has a **?** help hover, and fields are checked as you type: Save stays disabled until everything is valid.
 - **Count and filter:** the list shows how many shortcuts you have and a live filter over title, address and comment.
 - **Edit / Delete:** change or remove a shortcut at any time.
-- **Hide / Show:** keep a shortcut out of the DSM menu without deleting it, one at a time or all at once. **Settings** has a global switch that takes every shortcut out of the menu.
-- **Clone** copies a shortcut; **Fetch from address** suggests a title, comment and icon from the page (only when you click it); **From reverse proxy** lists your DSM reverse proxy rules and adds the ones you pick.
+- **Hide / Show:** the eye icon on a row keeps that shortcut out of the DSM menu without deleting it; the row is dimmed while hidden. Select two or more rows (or the box at the top for all) to show, hide or export them together.
+- **Clone** copies a shortcut; **Fetch title, comment and icon** in the form suggests values from the page (only when you click it); **Import > From DSM reverse proxy** lists the rules from Control Panel > Login Portal > Advanced > Reverse Proxy and adds the ones you pick.
 - **Export / Import:** save all or only the selected shortcuts, icons included, to a versioned JSON file, optionally without your host name, and load it on another NAS. Import previews what would change and can add, update matching or replace all. The format is documented and has a JSON Schema in the upstream repository.
-- **Settings:** a `*` marker in menu titles; a red dot (and optional automatic hiding) for shortcuts whose address does not answer, checked every minute while on and by **Check now**; and desktop icons for everyone.
+- **Settings** (the gear): a global switch for the menu, a `*` marker in menu titles, and desktop icons for everyone.
 
 Changes are saved at once but reach the DSM menu when you press **Update menu** (or when you close the window and agree); that restarts the package for a few seconds, because DSM only rebuilds its menu then. Drag icons in the main menu to reorder them, or drag one to the desktop to pin it there; both are DSM features and are remembered per user. Clicking a shortcut opens its address in a new browser tab. Note that DSM's own hover text for a menu entry reads "[Running]"; that comes from DSM and does not describe the target website.
 
@@ -44,7 +44,7 @@ The shortcuts live in the database and survive package upgrades. The uninstall w
 
 ## Privacy
 
-The package makes outbound requests only to addresses you typed: the optional status check (a bare request, no cookies, body ignored) and *Fetch from address* (one click, a few small requests). It sends nothing to any third party and has no telemetry.
+The package makes outbound requests only when you ask, to addresses you typed or that your own reverse proxy rules list: *Fetch from address* and the optional icon read during a reverse proxy import (a few small requests per address). It sends nothing to any third party and has no telemetry.
 
 ## Troubleshooting
 

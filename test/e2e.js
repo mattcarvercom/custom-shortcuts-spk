@@ -5,6 +5,7 @@ const R = require('node:path').join(__dirname, '../recipe/spk/custom-shortcuts/s
 const { createApp } = require(R + '/server.js');
 const SESS = { adm: { token: 'tok-adm', user: 'boss', is_admin: true }, usr: { token: 'tok-usr', user: 'pleb', is_admin: false } };
 const PROXY = [];
+const importFrom = async (pg, file) => { await pg.click('#import'); const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('#importFileBtn')]); await fc.setFiles(file); };
 const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes].find(n => n.nodeType === 3).textContent);
 (async () => {
   const dsm = http.createServer((q, s) => { const m = /id=([^;]+)/.exec(q.headers.cookie || ''); const x = m && SESS[m[1]]; const ok = x && q.headers['x-syno-token'] === x.token;
@@ -57,7 +58,7 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   assert.deepEqual(pngSize(path.join(dir, `app/images/s${n}_16.png`)), [16, 16]);
   assert.equal(cfg()['.url'][id].url, 'https://gitea.example/');
   // edit: new title and an uploaded image
-  await p.click('.item button:has-text("Edit")'); assert.equal(await p.inputValue('#fTitle'), 'Gitea');
+  await p.click('.item button[aria-label="Edit"]'); assert.equal(await p.inputValue('#fTitle'), 'Gitea');
   await p.fill('#fTitle', 'Gitea Git');
   const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.click('#pick')]);
   await chooser.setFiles(R + '/custom-shortcuts.png');
@@ -78,26 +79,25 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#export')]);
   const exported = path.join(dir, 'export.json'); await dl.saveAs(exported);
   assert.equal(JSON.parse(fs.readFileSync(exported)).shortcuts.length, 1);
-  await p.click('.item button:has-text("Delete")'); await p.waitForSelector('#empty:not([hidden])');
+  await p.click('.item button[aria-label="Delete"]'); await p.waitForSelector('#empty:not([hidden])');
   assert.equal(cfg()['.url'], undefined);
-  const [fc2] = await Promise.all([p.waitForEvent('filechooser'), p.click('#import')]);
-  await fc2.setFiles(exported);
+  await importFrom(p, exported);
   await p.waitForFunction(() => !document.getElementById('importGo').disabled);      // the preview says one new shortcut
   assert.match(await p.locator('#preview2').innerText(), /New \(1\)[\s\S]*Gitea Git/);
   await p.click('#importGo'); await p.waitForSelector('.item .name');
   assert.equal(await nameOf(p), 'Gitea Git');
   // importing the same file again changes nothing: the preview shows it as skipped and Import stays disabled
-  const [fc3] = await Promise.all([p.waitForEvent('filechooser'), p.click('#import')]);
-  await fc3.setFiles(exported); await p.waitForSelector('#preview2 li');
+  await importFrom(p, exported); await p.waitForSelector('#preview2 li');
   assert.match(await p.locator('#preview2').innerText(), /Skipped \(1\)[\s\S]*already exists/); assert.equal(await p.isDisabled('#importGo'), true);
   await p.click('#importCancel');
   // hide / show: the row dims, the menu config loses it, the list keeps it
-  await p.click('.item button:has-text("Hide")'); await p.waitForSelector('.item.hidden');
-  assert.equal(cfg()['.url'], undefined); assert.equal(await p.locator('.item .badge:has-text("Hidden")').count(), 1);
-  await p.click('.item button:has-text("Show")'); await p.waitForSelector('.item:not(.hidden)');
+  await p.click('.item button.vis'); await p.waitForSelector('.item.hidden');
+  assert.equal(cfg()['.url'], undefined); assert.equal(await p.locator('.item button.vis[aria-pressed=true]').count(), 1);
+  assert.match(await p.locator('#count').innerText(), /1 hidden/);
+  await p.click('.item button.vis'); await p.waitForSelector('.item:not(.hidden)');
   assert.equal(Object.keys(cfg()['.url']).length, 1);
   // clone: the form opens with a copy (title + ' copy', same address selected for replacing), icons carried over
-  await p.click('.item button:has-text("Clone")'); await p.waitForFunction(() => document.getElementById('fTitle').value === 'Gitea Git copy'); assert.equal(await p.inputValue('#fTitle'), 'Gitea Git copy');
+  await p.click('.item button[aria-label^="Clone"]'); await p.waitForFunction(() => document.getElementById('fTitle').value === 'Gitea Git copy'); assert.equal(await p.inputValue('#fTitle'), 'Gitea Git copy');
   assert.equal(await p.evaluate(() => document.activeElement.id), 'fUrl');
   assert.match(await p.locator('#wUrl').innerText(), /already uses this address/);
   await p.fill('#fUrl', 'https://clone.example/'); await p.click('#save');
@@ -106,21 +106,24 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   const clones = Object.entries(cfg()['.url']).filter(([, v]) => v.title === 'Gitea Git copy'); assert.equal(clones.length, 1);
   assert.match(clones[0][1].icon, /images\/s\d+_\{0\}\.png/, 'the clone has its own icons, not the fallback');
   // one shortcut exported on its own, without the host: the file carries a template for the importer
+  assert.equal(await p.locator('#selbar').isVisible(), false, 'no selection bar until something is selected');
   await p.locator('.item', { hasText: 'Gitea Git copy' }).locator('input.pick').check();
+  assert.equal(await p.locator('#selbar').isVisible(), false, 'one selected is not a bulk action');
+  await p.locator('.item input.pick').first().check();
+  await p.waitForSelector('#selbar:not([hidden])'); assert.equal(await p.innerText('#selCount'), '2 selected');
   await p.check('#selNoHost');
   const [dlSel] = await Promise.all([p.waitForEvent('download'), p.click('#selExport')]);
   const selFile = path.join(dir, 'sel.json'); await dlSel.saveAs(selFile);
-  const sel = JSON.parse(fs.readFileSync(selFile)); assert.equal(sel.shortcuts.length, 1); assert.equal(sel.shortcuts[0].url, undefined); assert.equal(sel.shortcuts[0].urlTemplate, 'https://{host}/');
-  await p.click('#selClear');
+  const sel = JSON.parse(fs.readFileSync(selFile)); assert.equal(sel.shortcuts.length, 2); assert.ok(sel.shortcuts.every(s => s.url === undefined && s.urlTemplate === 'https://{host}/'));
+  await p.click('#selClear'); assert.equal(await p.locator('#selbar').isVisible(), false);
   // a templated file asks for the host once, fills it in and previews before anything changes
-  const [fc4] = await Promise.all([p.waitForEvent('filechooser'), p.click('#import')]);
-  await fc4.setFiles(selFile); await p.waitForSelector('#hostRow:not([hidden])');
+  await importFrom(p, selFile); await p.waitForSelector('#hostRow:not([hidden])');
   assert.equal(await p.isDisabled('#importGo'), true); await p.fill('#importHost', 'nas.lan');
   await p.waitForFunction(() => /New \(1\)/.test(document.getElementById('preview2').innerText));
   await p.click('#importGo'); await p.waitForFunction(() => document.querySelectorAll('.item').length === 3);
   assert.ok(Object.values(cfg()['.url']).some(v => v.url === 'https://nas.lan/'));
   // clean up: delete the two extra shortcuts so the rest of the run starts from one
-  for (let i = 0; i < 2; i++) { await p.locator('.item', { hasText: /copy/ }).first().locator('button:has-text("Delete")').click(); await p.waitForFunction((n) => document.querySelectorAll('.item').length === n, 2 - i); }
+  for (const [i, needle] of [['copy'], ['nas.lan']].map((n, k) => [k, n[0]])) { await p.locator('.item', { hasText: needle }).first().locator('button[aria-label="Delete"]').click(); await p.waitForFunction((n) => document.querySelectorAll('.item').length === n, 2 - i); }
   // settings: the marker is only in the menu config, the global switch empties it, nothing is lost
   await p.click('#settings'); await p.check('#sMark');
   await p.waitForFunction(() => /Setting saved/.test(document.getElementById('status').innerText));
@@ -142,7 +145,7 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   assert.match(await p.locator('#formError').innerText(), /clipboard has no image/);
   await p.click('#save'); await p.waitForFunction(() => document.querySelectorAll('.item').length === 2);
   const pasted = Object.entries(cfg()['.url']).find(([, v]) => v.title === 'Pasted'); assert.match(pasted[1].icon, /images\/s\d+_\{0\}\.png/);
-  await p.locator('.item', { hasText: 'Pasted' }).locator('button:has-text("Delete")').click(); await p.waitForFunction(() => document.querySelectorAll('.item').length === 1);
+  await p.locator('.item', { hasText: 'Pasted' }).locator('button[aria-label="Delete"]').click(); await p.waitForFunction(() => document.querySelectorAll('.item').length === 1);
   // markup-looking text is displayed literally (angle brackets are refused, entities must not be decoded)
   const lit = '&lt;b&gt;x&lt;/b&gt; &amp;';
   await p.click('#add'); await p.fill('#fTitle', lit); await p.fill('#fUrl', 'https://a.example/'); await p.click('#save');
@@ -161,24 +164,15 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   const fetched = Object.entries(cfg()['.url']).find(([, v]) => v.title === 'Fetched App'); assert.match(fetched[1].icon, /images\/s\d+_\{0\}\.png/);
   await p.click('#add'); await p.fill('#fUrl', 'http://127.0.0.1:1/'); await p.click('#fetchBtn');
   await p.waitForFunction(() => /could not read/.test(document.getElementById('fetchMsg').textContent)); await p.click('#cancel');
-  // liveness: dots, Check now, and the two settings
-  await p.click('#checkNow'); await p.waitForFunction(() => /not answering|answered/.test(document.getElementById('status').textContent));
-  assert.equal(await p.locator('.dot.up').count(), 1, 'the fetched site answers (404 counts as up)'); assert.equal(await p.locator('.dot.down').count(), 2, 'gitea.example and a.example do not exist');
-  assert.match(await p.locator('.dot.down').first().getAttribute('title'), /Not answering/);
-  await p.click('#settings'); await p.check('#sMonitor'); await p.waitForFunction(() => /Setting saved/.test(document.getElementById('status').innerText));
-  await p.check('#sAutohide'); await p.waitForFunction(() => document.getElementById('sAutohide').checked); await p.click('#settingsClose');
-  assert.equal((await (await fetch(`${URL}api/status`, { headers: { Cookie: 'id=adm', 'X-SYNO-TOKEN': SESS.adm.token } })).json()).monitor, true);
-  await p.click('#settings'); await p.uncheck('#sAutohide'); await p.uncheck('#sMonitor'); await p.waitForFunction(() => !document.getElementById('sMonitor').checked); await p.click('#settingsClose');
-  // reverse proxy: rules without a shortcut are offered; the inverse marker and filter appear
+  // import from the reverse proxy: only rules without a shortcut are offered
   PROXY.push({ UUID: 'a', description: 'photos', frontend: { fqdn: 'photos.lan.test', port: 443, protocol: 1 }, backend: {} },
              { UUID: 'b', description: 'known', frontend: { fqdn: '127.0.0.1', port: Number(SITE.split(':').pop()), protocol: 0 }, backend: {} });
-  await p.click('#proxy'); await p.waitForSelector('#proxyList input');
+  await p.click('#import'); await p.click('#importProxyBtn'); await p.waitForSelector('#proxyList input');
+  assert.match(await p.innerText('#proxyInfo'), /Reverse Proxy/, 'the dialog says where the rules live');
   assert.equal(await p.locator('#proxyList input').count(), 1, 'the rule that already has a shortcut is not offered');
   await p.uncheck('#proxyFetch'); await p.click('#proxyGo'); await p.waitForFunction(() => document.querySelectorAll('.item').length === 4);
   assert.ok(Object.values(cfg()['.url']).some(v => v.title === 'Photos' && v.url === 'https://photos.lan.test/'));
-  assert.equal(await p.locator('.badge:has-text("Not behind the DSM proxy")').count(), 2, 'two of the four have no proxy rule; the matching ones are not flagged');
-  await p.check('#proxyFilter'); assert.equal(await p.locator('.item').count(), 2); await p.uncheck('#proxyFilter');
-  for (const t of ['Photos', 'Fetched App']) { await p.locator('.item', { hasText: t }).first().locator('button:has-text("Delete")').click(); await p.waitForFunction((x) => ![...document.querySelectorAll('.item .name')].some(e => [...e.childNodes].find(n => n.nodeType === 3).textContent.includes(x)), t); }
+  for (const t of ['Photos', 'Fetched App']) { await p.locator('.item', { hasText: t }).first().locator('button[aria-label="Delete"]').click(); await p.waitForFunction((x) => ![...document.querySelectorAll('.item .name')].some(e => [...e.childNodes].find(n => n.nodeType === 3).textContent.includes(x)), t); }
   PROXY.length = 0;
   // --- inside the DSM window: changes only raise a notice; Update menu asks the desktop code to restart the package once
   {
@@ -193,9 +187,9 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
     // everything done so far in this run is still pending (the server was never restarted): the notice shows it
     await f.locator('#pending').waitFor();
     const n0 = Number((await f.locator('#pendingText').innerText()).match(/^(\d+)/)[1]); assert.ok(n0 > 5, 'earlier changes are counted');
-    await f.locator('.item button:has-text("Hide")').first().click();
+    await f.locator('.item:not(.hidden) button.vis').first().click();
     await f.locator('#pendingText').filter({ hasText: `${n0 + 1} changes are saved but not in the DSM menu yet` }).waitFor();
-    await f.locator('.item button:has-text("Show")').first().click();
+    await f.locator('.item.hidden button.vis').first().click();
     await f.locator('#pendingText').filter({ hasText: `${n0 + 2} changes are saved` }).waitFor();
     assert.equal(await host.evaluate(() => window.asked), 0, 'saving never restarts the package');
     assert.equal(await host.evaluate(() => window.pend), n0 + 2, 'the DSM window is told how many changes are pending');

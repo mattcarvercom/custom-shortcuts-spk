@@ -21,9 +21,7 @@ const Net = require('./net.js');
 const Rules = require('./web/validate.js');   // the same rules the form applies while typing
 const MAX_SHORTCUTS = 500;
 const MARKER = ' *';   // appended to the menu title when "mark custom shortcuts" is on
-const MONITOR_MS = 60 * 1000;   // how often the optional background check runs
-const FLIP_AFTER = 3;           // consecutive failed (or good) checks before a shortcut is hidden (or shown again) automatically
-const DEFAULT_SETTINGS = { enabled: true, mark: false, monitor: false, autohide: false, desktop: false };
+const DEFAULT_SETTINGS = { enabled: true, mark: false, desktop: false };
 // Version of the export/import file layout. Bump it when the layout changes and keep reading every older number.
 const SCHEMA_VERSION = 2;
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -54,15 +52,13 @@ function createApp(opts) {
   const have = db.prepare('PRAGMA table_info(shortcuts)').all().map(c => c.name);
   if (!have.includes('audience')) db.exec("ALTER TABLE shortcuts ADD COLUMN audience TEXT NOT NULL DEFAULT 'admins'");
   if (!have.includes('hidden')) db.exec('ALTER TABLE shortcuts ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0');          // hidden by the administrator
-  if (!have.includes('auto_hidden')) db.exec('ALTER TABLE shortcuts ADD COLUMN auto_hidden INTEGER NOT NULL DEFAULT 0'); // hidden because its target is down
   const q = {
-    list: db.prepare('SELECT id,title,descr,url,audience,hidden,auto_hidden FROM shortcuts ORDER BY title COLLATE NOCASE,id'),
-    one: db.prepare('SELECT id,title,descr,url,audience,hidden,auto_hidden FROM shortcuts WHERE id=?'),
+    list: db.prepare('SELECT id,title,descr,url,audience,hidden FROM shortcuts ORDER BY title COLLATE NOCASE,id'),
+    one: db.prepare('SELECT id,title,descr,url,audience,hidden FROM shortcuts WHERE id=?'),
     count: db.prepare('SELECT COUNT(*) n FROM shortcuts'),
     ins: db.prepare('INSERT INTO shortcuts(title,descr,url,audience,hidden) VALUES(?,?,?,?,?)'),
     upd: db.prepare('UPDATE shortcuts SET title=?,descr=?,url=?,audience=?,hidden=? WHERE id=?'),
     setHidden: db.prepare('UPDATE shortcuts SET hidden=? WHERE id=?'),
-    setAuto: db.prepare('UPDATE shortcuts SET auto_hidden=? WHERE id=?'),
     delAll: db.prepare('DELETE FROM shortcuts'),
     getSet: db.prepare('SELECT value FROM settings WHERE key=?'),
     putSet: db.prepare('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)'),
@@ -97,7 +93,7 @@ function createApp(opts) {
   const fresh = new Set();
   const markFresh = (ids) => { for (const id of ids) fresh.add(id); };
   // the shortcuts a given user sees in the menu right now
-  const shownTo = (sess) => (settings().enabled ? q.list.all() : []).filter(r => !r.hidden && !r.auto_hidden && (sess.isAdmin || r.audience === 'everyone'));
+  const shownTo = (sess) => (settings().enabled ? q.list.all() : []).filter(r => !r.hidden && (sess.isAdmin || r.audience === 'everyone'));
 
   // ---- DSM config + icon files ------------------------------------------------------------------------------
   function writeAtomic(file, data) {
@@ -111,7 +107,7 @@ function createApp(opts) {
     fs.mkdirSync(imagesDir, { recursive: true });
     const urls = {}, wanted = new Set(), st = settings();
     for (const r of q.list.all()) {
-      if (!st.enabled || r.hidden || r.auto_hidden) continue;   // not in the menu; its icons are tidied away below and rebuilt when it returns
+      if (!st.enabled || r.hidden) continue;   // not in the menu; its icons are tidied away below and rebuilt when it returns
       const have = new Map(q.icons.all(r.id).map(i => [i.size, i.png]));
       let icon = MANAGER_ICON;
       if (ICON_SIZES.every(s => have.has(s))) {
@@ -155,7 +151,7 @@ function createApp(opts) {
   const dataUrl = (png) => 'data:image/png;base64,' + Buffer.from(png).toString('base64');
   function view(r) {
     const p = q.icon.get(r.id, 48);
-    return { id: r.id, title: r.title, comment: r.descr, url: r.url, audience: r.audience, hidden: !!r.hidden, autoHidden: !!r.auto_hidden, status: statusMap.get(r.id) || null, icon: p ? dataUrl(p.png) : null };
+    return { id: r.id, title: r.title, comment: r.descr, url: r.url, audience: r.audience, hidden: !!r.hidden, icon: p ? dataUrl(p.png) : null };
   }
   function create(sc) {
     if (q.count.get().n >= MAX_SHORTCUTS) throw new HttpError(400, `at most ${MAX_SHORTCUTS} shortcuts`);
@@ -206,48 +202,6 @@ function createApp(opts) {
     if (cache.size > 200) cache.clear();
     cache.set(key, { value, until: Date.now() + 5000 });
     return value;
-  }
-
-  // ---- liveness: is something answering at each shortcut's address? ----------------------------------------------------
-  const statusMap = new Map();   // id -> { state: 'up'|'down', code?, reason?, ms, at }
-  const streak = new Map();      // id -> { bad, good } consecutive results, for the optional automatic hiding
-  async function pool(items, n, fn) {
-    const out = []; let i = 0;
-    await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]); } }));
-    return out;
-  }
-  async function checkRows(rows) {
-    await pool(rows, 8, async (r) => { const res = await Net.probe(r.url); statusMap.set(r.id, { ...res, at: Date.now() }); });
-    for (const id of [...statusMap.keys()]) if (!q.one.get(id)) { statusMap.delete(id); streak.delete(id); }
-  }
-  let ticking = false, monitorTimer = null, firstTimer = null;
-  async function tick() {
-    if (ticking) return;
-    ticking = true;
-    try {
-      const rows = q.list.all().filter(r => !r.hidden);          // a shortcut the administrator hid is not checked
-      await checkRows(rows);
-      let changed = false;
-      const st = settings();
-      for (const r of rows) {
-        const s = statusMap.get(r.id); if (!s) continue;
-        const k = streak.get(r.id) || { bad: 0, good: 0 };
-        if (s.state === 'down') { k.bad++; k.good = 0; } else { k.good++; k.bad = 0; }
-        streak.set(r.id, k);
-        if (!st.autohide) continue;
-        if (!r.auto_hidden && k.bad >= FLIP_AFTER) { q.setAuto.run(1, r.id); changed = true; }
-        else if (r.auto_hidden && k.good >= FLIP_AFTER) { q.setAuto.run(0, r.id); changed = true; }
-      }
-      if (changed) { regenerate(); touch(); }                      // one pending change for the whole round, never a restart
-    } catch (e) { console.error('check failed:', e && e.message); }
-    finally { ticking = false; }
-  }
-  function syncMonitor() {
-    clearInterval(monitorTimer); clearTimeout(firstTimer); monitorTimer = firstTimer = null;
-    if (!settings().monitor) return;
-    const every = opts.monitorMs || MONITOR_MS;
-    monitorTimer = setInterval(tick, every); monitorTimer.unref();
-    firstTimer = setTimeout(tick, opts.monitorFirstMs === undefined ? 3000 : opts.monitorFirstMs); firstTimer.unref();
   }
 
   // ---- export / import ------------------------------------------------------------------------------------------------
@@ -388,12 +342,6 @@ function createApp(opts) {
       if (sess.isAdmin && !reconciled) { reconciled = true; try { await reconcileRules(sess); } catch { reconciled = false; } }
       return json(res, 200, { user: sess.user, isAdmin: sess.isAdmin });
     }
-    if (p === '/api/status' && req.method === 'GET') {   // any signed-in user: which of the shortcuts they can see are not answering
-      const st = settings();
-      if (!st.monitor) return json(res, 200, { monitor: false, down: [] });
-      const down = q.list.all().filter(r => !r.hidden && !r.auto_hidden && (sess.isAdmin || r.audience === 'everyone') && (statusMap.get(r.id) || {}).state === 'down').map(r => r.id);
-      return json(res, 200, { monitor: true, down });
-    }
     if (p === '/api/desktop' && req.method === 'GET') {   // any signed-in user: the shortcuts to keep on their desktop, if the administrator turned that on
       const st = settings();
       return json(res, 200, { enabled: st.enabled && st.desktop, ids: shownTo(sess).map(r => r.id) });
@@ -421,7 +369,7 @@ function createApp(opts) {
       if (req.method === 'PATCH') {   // show or hide one shortcut without touching anything else
         const b = await readBody(req);
         if (!b || typeof b.hidden !== 'boolean') throw new HttpError(400, 'hidden (true or false) expected');
-        q.setHidden.run(b.hidden ? 1 : 0, id); q.setAuto.run(0, id); regenerate(); touch(); if (!b.hidden) markFresh([id]);
+        q.setHidden.run(b.hidden ? 1 : 0, id); regenerate(); touch(); if (!b.hidden) markFresh([id]);
         return json(res, 200, { id, hidden: b.hidden });
       }
       if (req.method === 'DELETE') { tx(() => q.del.run(id)); regenerate(); touch(); await applyPrivileges(sess, [], [id]); return json(res, 200, { id }); }
@@ -431,17 +379,8 @@ function createApp(opts) {
       if (req.method === 'PUT') {
         const before = settings(), now = saveSettings(await readBody(req));
         if (before.enabled !== now.enabled || before.mark !== now.mark) { regenerate(); touch(); }
-        if (before.monitor !== now.monitor) syncMonitor();
-        if (before.autohide && !now.autohide) { q.list.all().filter(r => r.auto_hidden).forEach(r => q.setAuto.run(0, r.id)); regenerate(); touch(); }   // turning it off brings them back
         return json(res, 200, now);
       }
-    }
-    if (p === '/api/check' && req.method === 'POST') {   // check now: one request per address, nothing is changed
-      const b = await readBody(req).catch(() => null);
-      let rows = q.list.all();
-      if (b && b.ids !== undefined) { if (!Array.isArray(b.ids) || !b.ids.every(Number.isInteger)) throw new HttpError(400, 'ids must be a list of numbers'); const want = new Set(b.ids); rows = rows.filter(r => want.has(r.id)); }
-      await checkRows(rows);
-      return json(res, 200, { results: Object.fromEntries(rows.map(r => [r.id, statusMap.get(r.id)])) });
     }
     if (p === '/api/fetch' && req.method === 'POST') {   // read a page for a title, a comment and an icon; only when the administrator asks
       const b = await readBody(req);
@@ -466,7 +405,7 @@ function createApp(opts) {
       if (!b || typeof b.hidden !== 'boolean') throw new HttpError(400, 'hidden (true or false) expected');
       let ids = q.list.all().map(r => r.id);
       if (b.ids !== undefined) { if (!Array.isArray(b.ids) || !b.ids.every(Number.isInteger)) throw new HttpError(400, 'ids must be a list of numbers'); const want = new Set(b.ids); ids = ids.filter(i => want.has(i)); }
-      tx(() => { for (const id of ids) { q.setHidden.run(b.hidden ? 1 : 0, id); q.setAuto.run(0, id); } });
+      tx(() => { for (const id of ids) { q.setHidden.run(b.hidden ? 1 : 0, id); } });
       regenerate(); touch(ids.length ? 1 : 0); if (!b.hidden) markFresh(ids);
       return json(res, 200, { changed: ids.length });
     }
@@ -518,8 +457,7 @@ function createApp(opts) {
       json(res, 500, { error: 'internal error' });
     });
   });
-  syncMonitor();
-  return { server, regenerate, tick, close: () => { clearInterval(monitorTimer); clearTimeout(firstTimer); server.close(); db.close(); } };
+  return { server, regenerate, close: () => { server.close(); db.close(); } };
 }
 
 if (require.main === module) {

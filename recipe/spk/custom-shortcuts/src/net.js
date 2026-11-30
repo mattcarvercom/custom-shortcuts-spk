@@ -1,6 +1,6 @@
 'use strict';
-// Outbound requests made by the package on behalf of an administrator: the liveness check and "fetch from address".
-// Both talk to addresses the administrator typed, so private and local addresses are allowed on purpose. What keeps this
+// Outbound requests made by the package on behalf of an administrator: "fetch from address".
+// It talks to addresses the administrator typed, so private and local addresses are allowed on purpose. What keeps this
 // safe is what the requests can do: http and https only, a short timeout, a byte limit, a few redirects at most, no
 // cookies or credentials, and nothing is ever sent anywhere except the address itself.
 
@@ -8,9 +8,6 @@ const http = require('node:http');
 const https = require('node:https');
 const Rules = require('./web/validate.js');
 
-// A reverse proxy always accepts the connection and answers 502 when the service behind it is stopped, so these
-// answers mean "not there" even though something replied. 520-524 are Cloudflare's version of the same thing.
-const GATEWAY_DOWN = new Set([502, 503, 504, 520, 521, 522, 523, 524]);
 const UA = 'Custom-Shortcuts/1 (+https://github.com/mattcarvercom/custom-shortcuts-spk)';
 
 function request(urlStr, { method = 'GET', timeout = 5000, accept = '*/*' } = {}, onResponse) {
@@ -31,20 +28,6 @@ function request(urlStr, { method = 'GET', timeout = 5000, accept = '*/*' } = {}
 }
 
 const reasonOf = (e) => (e && (e.code || e.message)) ? String(e.code || e.message).slice(0, 80) : 'no answer';
-
-// Liveness, not health: is something listening and answering at this address? Any answer counts as up (even 401, 403,
-// 404 or a redirect), except the gateway errors above. Redirects are not followed and the body is never read.
-async function probe(url, { timeout = 4000 } = {}) {
-  const t0 = Date.now();
-  try {
-    const code = await request(url, { timeout }, (res) => { res.destroy(); return res.statusCode; });
-    const ms = Date.now() - t0;
-    if (GATEWAY_DOWN.has(code)) return { state: 'down', code, reason: `gateway error ${code}`, ms };
-    return { state: 'up', code, ms };
-  } catch (e) {
-    return { state: 'down', reason: reasonOf(e), ms: Date.now() - t0 };
-  }
-}
 
 // GET with a few redirects and a byte limit; resolves { url, status, type, body } or rejects.
 async function getBytes(url, { max = 512 * 1024, timeout = 6000, redirects = 3, accept } = {}) {
@@ -171,4 +154,4 @@ async function fetchFromAddress(address) {
   return { title, comment, icon, notes, finalUrl: page.url };
 }
 
-module.exports = { probe, fetchFromAddress, getBytes, GATEWAY_DOWN, iconCandidates, trimTitle, clean, attrs, sniffImage };
+module.exports = { fetchFromAddress, getBytes, iconCandidates, trimTitle, clean, attrs, sniffImage };

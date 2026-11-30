@@ -361,9 +361,10 @@ test('show all / hide all, and the global switch leaves the per-shortcut choices
 
 test('settings: defaults, validation, admin only', async (t) => {
   const { call } = await setup(t);
-  assert.deepEqual((await call('GET', '/api/settings')).json, { enabled: true, mark: false, monitor: false, autohide: false, desktop: false });
+  assert.deepEqual((await call('GET', '/api/settings')).json, { enabled: true, mark: false, desktop: false });
   assert.equal((await call('PUT', '/api/settings', { body: { mark: 'on' } })).status, 400);
   assert.equal((await call('PUT', '/api/settings', { body: { nope: true } })).status, 400);
+  assert.equal((await call('PUT', '/api/settings', { body: { monitor: true } })).status, 400, 'no liveness settings exist');
   assert.equal((await call('PUT', '/api/settings', { as: 'usr', body: { mark: true } })).status, 403);
   assert.equal((await call('PUT', '/api/settings', { body: { mark: true } })).json.mark, true);
   assert.equal((await call('GET', '/api/settings')).json.mark, true);
@@ -448,81 +449,6 @@ const listen = (handler) => new Promise((resolve) => { const srv = http.createSe
 const base = (srv) => `http://127.0.0.1:${srv.address().port}`;
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>';
 const PNG_BYTES = Buffer.from(PNG.split(',')[1], 'base64');
-
-test('liveness: any answer is up except gateway errors; refused and silent targets are down; redirects are not followed', async (t) => {
-  const seen = [];
-  const srv = await listen((req, res) => {
-    seen.push({ url: req.url, cookie: req.headers.cookie, auth: req.headers.authorization });
-    const code = Number(req.url.slice(1)) || 200;
-    if (req.url === '/redir') { res.writeHead(302, { Location: '/target' }); return res.end(); }
-    if (req.url === '/hang') return;   // never answers
-    res.writeHead(code); res.end('x'.repeat(5000));
-  });
-  t.after(() => { srv.closeAllConnections(); srv.close(); });
-  for (const code of [200, 204, 301, 401, 403, 404, 500]) assert.equal((await Net.probe(`${base(srv)}/${code}`)).state, 'up', String(code));
-  for (const code of [502, 503, 504, 520, 521, 522, 523, 524]) { const r = await Net.probe(`${base(srv)}/${code}`); assert.equal(r.state, 'down', String(code)); assert.match(r.reason, /gateway error/); }
-  assert.equal((await Net.probe(`${base(srv)}/redir`)).code, 302, 'the redirect is the answer; it is not followed');
-  assert.equal(seen.filter(x => x.url === '/target').length, 0);
-  const gone = await Net.probe('http://127.0.0.1:1/'); assert.equal(gone.state, 'down'); assert.match(gone.reason, /ECONNREFUSED/);
-  const slow = await Net.probe(`${base(srv)}/hang`, { timeout: 300 }); assert.equal(slow.state, 'down'); assert.match(slow.reason, /timed out/);
-  assert.ok(seen.every(x => !x.cookie && !x.auth), 'no cookies or credentials are ever sent');
-  assert.equal((await Net.probe('ftp://127.0.0.1/')).state, 'down');
-});
-
-test('check now returns a result per shortcut and the list carries the last result; monitor setting feeds /api/status', async (t) => {
-  const srv = await listen((req, res) => { res.writeHead(req.url === '/dead' ? 502 : 404); res.end(); });
-  t.after(() => { srv.closeAllConnections(); srv.close(); });
-  const { call } = await setup(t);
-  const up = await add(call, 'Up', `${base(srv)}/page`), down = await add(call, 'Down', `${base(srv)}/dead`), nothing = await add(call, 'Nothing', 'http://127.0.0.1:1/');
-  assert.equal((await call('GET', '/api/shortcuts')).json[0].status, null, 'unknown until checked');
-  const r = (await call('POST', '/api/check', { body: {} })).json.results;
-  assert.equal(r[up].state, 'up'); assert.equal(r[down].state, 'down'); assert.equal(r[nothing].state, 'down');
-  const list = (await call('GET', '/api/shortcuts')).json;
-  assert.equal(list.find(x => x.id === up).status.state, 'up'); assert.ok(list.find(x => x.id === up).status.at > 0);
-  assert.deepEqual(Object.keys((await call('POST', '/api/check', { body: { ids: [down] } })).json.results), [String(down)]);
-  assert.equal((await call('POST', '/api/check', { as: 'usr', body: {} })).status, 403);
-  // /api/status says nothing until monitoring is on; then any signed-in user gets the ones they can see
-  assert.deepEqual((await call('GET', '/api/status', { as: 'usr' })).json, { monitor: false, down: [] });
-  await call('PUT', '/api/settings', { body: { monitor: true } });
-  await call('PUT', `/api/shortcuts/${down}`, { body: { title: 'Down', url: `${base(srv)}/dead`, audience: 'everyone' } });
-  await call('POST', '/api/check', { body: {} });
-  assert.deepEqual((await call('GET', '/api/status')).json, { monitor: true, down: [down, nothing].sort((a, b) => a - b) });
-  assert.deepEqual((await call('GET', '/api/status', { as: 'usr' })).json, { monitor: true, down: [down] }, 'a non-administrator only learns about shortcuts they can see');
-  assert.equal((await call('GET', '/api/status', { as: null })).status, 401);
-});
-
-test('automatic hiding: only after consecutive failures, never for a flapping target, undone after consecutive successes, one pending change per round', async (t) => {
-  let mode = 'dead';
-  const srv = await listen((req, res) => { res.writeHead(mode === 'dead' ? 503 : 200); res.end(); });
-  t.after(() => { srv.closeAllConnections(); srv.close(); });
-  const { call, config, app } = await setup(t);
-  const a = await add(call, 'A', `${base(srv)}/`), b = await add(call, 'B', `${base(srv)}/`);
-  await call('PUT', '/api/settings', { body: { autohide: true } });
-  const pending = async () => (await call('GET', '/api/menu')).json.pending;
-  const p0 = await pending();
-  await app.tick(); await app.tick();
-  assert.deepEqual(menuIds(config), [a, b], 'two failures are not enough');
-  mode = 'ok'; await app.tick(); mode = 'dead';
-  await app.tick(); await app.tick();
-  assert.deepEqual(menuIds(config), [a, b], 'a good answer in between resets the count (flapping)');
-  await app.tick();
-  assert.deepEqual(menuIds(config), [], 'three in a row hides both');
-  assert.equal(await pending(), p0 + 1, 'both shortcuts hidden in one round = one pending change');
-  const list = (await call('GET', '/api/shortcuts')).json; assert.ok(list.every(x => x.autoHidden && !x.hidden));
-  mode = 'ok'; await app.tick(); await app.tick();
-  assert.deepEqual(menuIds(config), [], 'still hidden after two good answers');
-  await app.tick();
-  assert.deepEqual(menuIds(config), [a, b], 'back after three good answers');
-  // turning the option off brings automatically hidden shortcuts back at once
-  mode = 'dead'; for (let i = 0; i < 3; i++) await app.tick();
-  assert.deepEqual(menuIds(config), []);
-  await call('PUT', '/api/settings', { body: { autohide: false } });
-  assert.deepEqual(menuIds(config), [a, b]);
-  // a shortcut hidden by hand is not checked and not flipped by the monitor
-  await call('PATCH', `/api/shortcuts/${a}`, { body: { hidden: true } }); await call('PUT', '/api/settings', { body: { autohide: true } });
-  for (let i = 0; i < 4; i++) await app.tick();
-  assert.deepEqual((await call('GET', '/api/shortcuts')).json.map(x => [x.id, x.hidden, x.autoHidden]), [[a, true, false], [b, false, true]]);
-});
 
 test('fetch from address: manifest and page tags give a title, comment and the biggest icon; text is cleaned; sign-in pages give no title', async (t) => {
   const site = await listen((req, res) => {

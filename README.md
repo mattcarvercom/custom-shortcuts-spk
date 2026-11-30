@@ -7,10 +7,9 @@ Add your own shortcuts to the **DSM main menu**: your router, a self-hosted app,
 - **Manage them in DSM.** Open *Custom Shortcuts* from the main menu: add a title, address, icon and an optional comment (upload any image, or use a colored letter tile). No files to edit, no rebuilding.
 - **Icons are resized in your browser**, so the package needs no image tools.
 - **Export / Import** your shortcuts (icons included) as a documented, versioned JSON file ([format and schema](docs/file-format.md)). Share a subset, leave your host name out so one file works anywhere, preview an import before it runs, and add, update or replace.
-- **Fill in the form for you.** *Fetch from address* suggests a title, description and icon from the page; *From reverse proxy* turns your DSM reverse proxy rules into shortcuts.
-- **Hide without deleting**, one at a time or all at once, and an optional global off switch.
-- **Optional status.** A red dot on shortcuts whose address does not answer, and optionally hiding them automatically.
-- **Optional desktop icons** for everyone's DSM desktop, a `*` marker in the title, and DSM's own one-time "new app" highlight after an update.
+- **Fill in the form for you.** *Fetch from address* suggests a title, description and icon from the page; *Import > From DSM reverse proxy* turns your reverse proxy rules into shortcuts.
+- **Hide without deleting** with the eye icon on each row, or for several at once, and an optional global off switch.
+- **Optional desktop icons** for everyone's DSM desktop, a `*` marker in the title, and DSM's own one-time "new app" highlight after an update. All three are switches in Settings.
 - **Clean uninstall.** Choose to keep your data, or to erase it (shown in red).
 - **Administrators only.** Every request is checked against DSM itself: the session and sync token must belong to an administrator.
 - **Nothing new exposed.** The service listens on a unix socket and DSM's own web server proxies it, like the [WeTTY](https://github.com/mattcarvercom/wetty-spk) package.

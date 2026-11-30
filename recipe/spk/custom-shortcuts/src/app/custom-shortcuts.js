@@ -70,17 +70,14 @@
 
 // ---- background agent ------------------------------------------------------------------------------------------------
 // DSM starts the hidden app SYNO.SDS.CustomShortcuts.Agent (see the app config) in every user's session when the desktop
-// loads, so this code runs for everyone, not only for administrators who open the manager window. It does three small
-// things, each only if the administrator turned the matching setting on, and each fails quietly if DSM's internal pieces
-// are not there (they are DSM internals, not a documented API):
-//   - red dots: DSM's main menu already draws a dot on an icon when an app has something to flag. The shortcuts whose
-//     address does not answer are flagged through that same mechanism.
+// loads, so this code runs for everyone, not only for administrators who open the manager window. It does two small
+// things, and fails quietly if DSM's internal pieces are not there (they are DSM internals, not a documented API):
 //   - desktop icons: shortcuts the person can see are added to their desktop once; ones this code added are removed again
 //     when the shortcut is hidden or deleted or the setting is turned off. Icons the person put there are never touched.
 //   - the "new app" highlight: right after the menu was rebuilt, DSM's own one-time marker is set on what is new.
 (function () {
     var PKG = "custom-shortcuts", PREFIX = "SYNO.SDS.CustomShortcuts.S", MAIN = "SYNO.SDS.CustomShortcuts.Application";
-    var agent = window.CustomShortcutsAgent = {monitor: false, down: [], registered: false, started: false};
+    var agent = window.CustomShortcutsAgent = {started: false};
 
     function get(path) {
         return fetch("/" + PKG + "/api/" + path, {credentials: "same-origin", headers: {"X-SYNO-TOKEN": _S("SynoToken")}})
@@ -88,25 +85,6 @@
     }
     function appId(id) { return PREFIX + id; }
     function quiet(fn) { try { fn(); } catch (e) { /* DSM internals changed: do nothing */ } }
-
-    // red dots ----------------------------------------------------------------------------------------------------
-    function refreshStatus() {
-        return get("status").then(function (s) { agent.monitor = !!s.monitor; agent.down = s.down || []; })
-            .catch(function () { agent.monitor = false; agent.down = []; });
-    }
-    function badges() {   // DSM calls this on its own 10 second poll; the answer maps app ids to {unread, time}
-        var out = {}, now = Math.floor(Date.now() / 1000);
-        if (agent.monitor) { agent.down.forEach(function (id) { out[appId(id)] = {unread: 1, time: now}; }); }
-        return out;
-    }
-    function registerBadges() {
-        quiet(function () {
-            if (agent.registered || !SYNO.SDS.StatusNotifier) { return; }
-            // DSM's poll needs one API call per source; this cheap read-only call is only a carrier, its answer is ignored
-            SYNO.SDS.StatusNotifier.fireEvent("registerappnotify", MAIN, {api: "SYNO.Core.Desktop.Timeout", version: 1, method: "get"}, badges, window);
-            agent.registered = true;
-        });
-    }
 
     // desktop icons -----------------------------------------------------------------------------------------------
     function reconcileDesktop(attempt) {
@@ -147,13 +125,10 @@
     agent.start = function () {
         if (agent.started) { return; }
         agent.started = true;
-        refreshStatus().then(registerBadges);
-        setInterval(refreshStatus, 60000);
         reconcileDesktop(0);
     };
     // the package was restarted so DSM rebuilt its menu: DSM may have dropped our registration, and what is new gets highlighted
     agent.afterRestart = function () {
-        agent.registered = false; refreshStatus().then(registerBadges);
         highlight(window.CustomShortcutsFresh); window.CustomShortcutsFresh = [];
     };
 })();

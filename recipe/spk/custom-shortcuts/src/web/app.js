@@ -7,7 +7,7 @@
   var notice = hash.get('n');
   if (token) history.replaceState(null, '', location.pathname);       // keep the token out of the address bar
   var $ = function (id) { return document.getElementById(id); };
-  var state = { items: [], editing: null, icons: null, iconTouched: false, selected: {}, pending: 0, settings: {}, importFile: null, rules: null };
+  var state = { items: [], editing: null, icons: null, iconTouched: false, selected: {}, pending: 0, settings: {}, importFile: null };
 
   function h(tag, props) {
     var el = document.createElement(tag);
@@ -66,48 +66,54 @@
     return load().then(refreshPending).then(function () { say(done); });
   }
 
-  var CONTROLS = ['add', 'export', 'import', 'proxy', 'settings', 'filter', 'checkNow', 'showAll', 'hideAll'];
+  var CONTROLS = ['add', 'export', 'import', 'settings', 'filter', 'selAll'];
   function enable(on) { CONTROLS.forEach(function (id) { $(id).disabled = !on; }); $('applyMenu').disabled = !on; }
 
   // ---- the list -------------------------------------------------------------------------------------------------------
+  function icon(name) {
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    svg.setAttribute('class', 'ic'); svg.setAttribute('aria-hidden', 'true'); use.setAttribute('href', '#i-' + name); svg.appendChild(use);
+    return svg;
+  }
+  function iconButton(name, label, onclick, cls) {
+    var b = h('button', { type: 'button', title: label, 'aria-label': label, 'class': cls || '' }, icon(name));
+    b.onclick = onclick; return b;
+  }
   function selectedIds() { return state.items.filter(function (it) { return state.selected[it.id]; }).map(function (it) { return it.id; }); }
+  var shownItems = [];
+  // the selection bar only exists while it is useful: two or more shortcuts picked
   function renderSelection() {
-    var ids = selectedIds(); $('selbar').hidden = ids.length === 0;
-    $('selCount').textContent = plural(ids.length, 'shortcut', 'shortcuts') + ' selected';
+    var ids = selectedIds(); $('selbar').hidden = ids.length < 2;
+    $('selCount').textContent = ids.length + ' selected';
+    var all = shownItems.length > 0 && shownItems.every(function (it) { return state.selected[it.id]; });
+    $('selAll').checked = all; $('selAll').indeterminate = !all && shownItems.some(function (it) { return state.selected[it.id]; });
+  }
+  function row(it) {
+    var cover = it.icon ? h('img', { src: it.icon, alt: '' }) : h('div', { 'class': 'noicon' });
+    var pick = h('input', { type: 'checkbox', 'class': 'pick', 'aria-label': 'Select ' + it.title });
+    pick.checked = !!state.selected[it.id];
+    pick.onchange = function () { if (pick.checked) state.selected[it.id] = true; else delete state.selected[it.id]; renderSelection(); };
+    var who = it.audience === 'everyone' ? 'Everyone' : 'Administrators';
+    var meta = [who].concat(it.comment ? [it.comment] : [], [it.url]).join(' · ');
+    var vis = iconButton(it.hidden ? 'visibility_off' : 'visibility', it.hidden ? 'Hidden from the menu. Click to show it.' : 'Shown in the menu. Click to hide it.', function () { setHidden([it.id], !it.hidden); }, 'vis');
+    vis.setAttribute('aria-pressed', it.hidden ? 'true' : 'false');
+    return h('li', { 'class': 'item' + (it.hidden ? ' hidden' : '') }, pick, cover,
+      h('div', { 'class': 'text' }, h('div', { 'class': 'name', text: it.title }), h('div', { 'class': 'meta', text: meta })),
+      h('div', { 'class': 'btns' }, vis,
+        iconButton('edit', 'Edit', function () { openEditor(it); }),
+        iconButton('copy', 'Clone: start a new shortcut from a copy of this one', function () { openClone(it); }),
+        iconButton('download', 'Export just this shortcut, with its icon, to a file', function () { exportIds([it.id], false); }),
+        iconButton('delete', 'Delete', function () { remove(it); }, 'danger')));
   }
   function render() {
     var ul = $('list'); ul.textContent = '';
     var total = state.items.length, needle = $('filter').value.trim().toLowerCase();
-    var onlyOutside = state.rules && $('proxyFilter').checked;
-    var shown = state.items.filter(function (it) {
-      if (onlyOutside && proxyRule(it)) return false;
-      return !needle || (it.title + '\n' + it.url + '\n' + it.comment).toLowerCase().indexOf(needle) !== -1;
-    });
-    $('count').textContent = total === 0 ? '' : (needle || onlyOutside) ? shown.length + ' of ' + total + ' shortcuts' : total + (total === 1 ? ' shortcut' : ' shortcuts');
-    shown.forEach(function (it) {
-      var icon = it.icon ? h('img', { src: it.icon, alt: '' }) : h('div', { 'class': 'noicon' });
-      var pick = h('input', { type: 'checkbox', 'class': 'pick', 'aria-label': 'Select ' + it.title });
-      pick.checked = !!state.selected[it.id];
-      pick.onchange = function () { if (pick.checked) state.selected[it.id] = true; else delete state.selected[it.id]; renderSelection(); };
-      var vis = h('button', { type: 'button', text: it.hidden || it.autoHidden ? 'Show' : 'Hide', title: it.hidden || it.autoHidden ? 'Put this shortcut back in the menu.' : 'Take this shortcut out of the menu without deleting it.' });
-      var edit = h('button', { type: 'button', text: 'Edit' }), clone = h('button', { type: 'button', text: 'Clone', title: 'Start a new shortcut from a copy of this one.' });
-      var exp = h('button', { type: 'button', text: 'Export', title: 'Save just this shortcut, with its icon, to a file you can share.' });
-      var del = h('button', { type: 'button', 'class': 'danger', text: 'Delete' });
-      vis.onclick = function () { setHidden([it.id], !(it.hidden || it.autoHidden)); };
-      edit.onclick = function () { openEditor(it); };
-      clone.onclick = function () { openClone(it); };
-      exp.onclick = function () { exportIds([it.id], false); };
-      del.onclick = function () { remove(it); };
-      var name = h('div', { 'class': 'name' }, statusDot(it), document.createTextNode(it.title), h('span', { 'class': 'badge', text: it.audience === 'everyone' ? 'Everyone' : 'Administrators' }));
-      if (it.hidden) name.appendChild(h('span', { 'class': 'badge', text: 'Hidden' }));
-      if (it.autoHidden) name.appendChild(h('span', { 'class': 'badge warnb', text: 'Hidden: target not answering' }));
-      if (state.rules && !proxyRule(it)) name.appendChild(h('span', { 'class': 'badge', text: 'Not behind the DSM proxy', title: 'No DSM reverse proxy rule publishes this address.' }));
-      ul.appendChild(h('li', { 'class': 'item' + (it.hidden || it.autoHidden ? ' hidden' : '') }, pick, icon,
-        h('div', { 'class': 'text' }, name, h('div', { 'class': 'meta', text: (it.comment ? it.comment + ' · ' : '') + it.url + (state.rules && proxyRule(it) ? ' · proxy rule: ' + proxyRule(it).description : '') })),
-        h('div', { 'class': 'btns' }, vis, edit, clone, exp, del)));
-    });
+    shownItems = state.items.filter(function (it) { return !needle || (it.title + '\n' + it.url + '\n' + it.comment).toLowerCase().indexOf(needle) !== -1; });
+    var hiddenCount = state.items.filter(function (it) { return it.hidden; }).length;
+    $('count').textContent = total === 0 ? '' : (needle ? shownItems.length + ' of ' + total : String(total)) + (total === 1 ? ' shortcut' : ' shortcuts') + (hiddenCount ? ' · ' + hiddenCount + ' hidden' : '');
+    shownItems.forEach(function (it) { ul.appendChild(row(it)); });
     $('empty').hidden = total > 0;
-    $('nomatch').hidden = total === 0 || shown.length > 0;
+    $('nomatch').hidden = total === 0 || shownItems.length > 0;
     renderSelection();
   }
   function load() {
@@ -117,47 +123,24 @@
       render();
     });
   }
-
-  // ---- is anything answering? -----------------------------------------------------------------------------------------
-  function ago(ms) { var s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; }
-  function statusDot(it) {
-    var st = it.status;
-    var tip = !st ? 'Not checked yet. Use Check now.' : st.state === 'up' ? 'Answering' + (st.code ? ' (HTTP ' + st.code + ')' : '') + ', checked ' + ago(st.at) + '.' : 'Not answering (' + (st.reason || 'no reason given') + '), checked ' + ago(st.at) + '.';
-    return h('span', { 'class': 'dot ' + (!st ? 'unk' : st.state), title: tip, role: 'img', 'aria-label': tip });
-  }
-  $('checkNow').onclick = function () {
-    enable(false); say('Checking ' + plural(state.items.length, 'address', 'addresses') + '…');
-    api('POST', 'check', {}).then(function () { return load(); }).then(function () {
-      var down = state.items.filter(function (it) { return it.status && it.status.state === 'down'; }).length;
-      say(down ? plural(down, 'address is', 'addresses are') + ' not answering.' : 'Every address answered.', down > 0);
-    }).catch(function (e) { say(e.message, true); }).then(function () { enable(true); });
+  $('selAll').onchange = function () {
+    var on = this.checked; shownItems.forEach(function (it) { if (on) state.selected[it.id] = true; else delete state.selected[it.id]; }); render();
   };
-  // while the background check runs, keep the dots fresh
-  setInterval(function () { if (state.settings.monitor && !document.hidden && !$('editor').open) load().catch(function () {}); }, 30000);
 
-  // ---- reverse proxy rules ---------------------------------------------------------------------------------------------
+  // ---- import from DSM's reverse proxy rules (read-only) ---------------------------------------------------------------------------------------------
   function hostOf(url) { try { var u = new URL(url); return { scheme: u.protocol.replace(':', ''), host: u.hostname.toLowerCase(), port: Number(u.port) || (u.protocol === 'https:' ? 443 : 80) }; } catch (e) { return null; } }
-  function proxyRule(it) {
-    var a = hostOf(it.url); if (!a || !state.rules) return null;
-    return state.rules.filter(function (r) { return r.scheme === a.scheme && r.host === a.host && r.port === a.port; })[0] || null;
-  }
-  function loadRules() {
-    return api('GET', 'proxy').then(function (r) { state.rules = r.rules; $('proxyFilterWrap').hidden = false; render(); }).catch(function () { state.rules = null; $('proxyFilterWrap').hidden = true; });
-  }
-  $('proxyFilter').onchange = render;
   function titleFromRule(r) { var t = String(r.description || '').replace(/\s+/g, ' ').trim(); t = t ? t.charAt(0).toUpperCase() + t.slice(1) : r.host; return Rules.title(t) ? r.host.slice(0, 60) : t; }
   function colorFor(text) { var n = 0; for (var i = 0; i < text.length; i++) n = (n * 31 + text.charCodeAt(i)) >>> 0; return 'hsl(' + (n % 360) + ',55%,42%)'; }
   function masterFromDataUrl(src) {
     return new Promise(function (ok, no) { var img = new Image(); img.onload = function () { try { ok({ master: masterFromImage(img), size: Math.max(img.naturalWidth || 0, img.naturalHeight || 0) }); } catch (e) { no(e); } }; img.onerror = function () { no(new Error('unreadable image')); }; img.src = src; });
   }
-  $('proxy').onclick = function () {
+  function openProxyImport() {
     $('proxyError').hidden = true; $('proxyProgress').textContent = '';
     api('GET', 'proxy').then(function (r) {
-      state.rules = r.rules; $('proxyFilterWrap').hidden = false; render();
       var known = {}; state.items.forEach(function (it) { var a = hostOf(it.url); if (a) known[a.scheme + '|' + a.host + '|' + a.port] = true; });
       var fresh = r.rules.filter(function (x) { return !known[x.scheme + '|' + x.host + '|' + x.port]; });
       var box = $('proxyList'); box.textContent = '';
-      if (!fresh.length) { box.appendChild(h('span', { 'class': 'none', text: r.rules.length ? 'Every proxy rule already has a shortcut.' : 'DSM has no reverse proxy rules.' })); }
+      if (!fresh.length) { box.appendChild(h('span', { 'class': 'none', text: r.rules.length ? 'Every reverse proxy rule already has a shortcut.' : 'DSM has no reverse proxy rules yet. Add them in Control Panel › Login Portal › Advanced › Reverse Proxy.' })); }
       fresh.forEach(function (x, i) {
         var cb = h('input', { type: 'checkbox', 'data-i': String(i) }); cb.checked = true; cb.onchange = function () { $('proxyGo').disabled = !box.querySelector('input:checked'); };
         box.appendChild(h('label', { 'class': 'check' }, cb, h('span', {}, document.createTextNode(titleFromRule(x)), h('small', { text: x.url }))));
@@ -165,8 +148,8 @@
       state.freshRules = fresh;
       $('proxyGo').disabled = fresh.length === 0;
       $('proxyDlg').showModal();
-    }).catch(function (e) { say(e.message, true); });
-  };
+    }).catch(function (e) { say('Could not read the reverse proxy rules: ' + e.message, true); });
+  }
   $('proxyCancel').onclick = function () { $('proxyDlg').close(); };
   $('proxyForm').onsubmit = function (ev) {
     ev.preventDefault();
@@ -230,20 +213,12 @@
     var call = ids.length === 1 ? api('PATCH', 'shortcuts/' + ids[0], { hidden: hidden }) : api('POST', 'visibility', { hidden: hidden, ids: ids });
     return call.then(function () { return afterChange(hidden ? 'Hidden from the menu.' : 'Back in the menu.'); }).catch(function (e) { say(e.message, true); });
   }
-  $('hideAll').onclick = function () {
-    if (!state.items.length) return;
-    if (!window.confirm('Hide all ' + state.items.length + ' shortcuts from the menu? Nothing is deleted; Show all brings them back.')) return;
-    api('POST', 'visibility', { hidden: true }).then(function () { return afterChange('All shortcuts hidden.'); }).catch(function (e) { say(e.message, true); });
-  };
-  $('showAll').onclick = function () {
-    api('POST', 'visibility', { hidden: false }).then(function () { return afterChange('All shortcuts shown.'); }).catch(function (e) { say(e.message, true); });
-  };
   $('selHide').onclick = function () { setHidden(selectedIds(), true); };
   $('selShow').onclick = function () { setHidden(selectedIds(), false); };
   $('selClear').onclick = function () { state.selected = {}; render(); };
 
   // ---- settings -------------------------------------------------------------------------------------------------------
-  var SETTING_BOXES = { enabled: 'sEnabled', mark: 'sMark', monitor: 'sMonitor', autohide: 'sAutohide', desktop: 'sDesktop' };
+  var SETTING_BOXES = { enabled: 'sEnabled', mark: 'sMark', desktop: 'sDesktop' };
   function loadSettings() {
     return api('GET', 'settings').then(function (s) { state.settings = s; Object.keys(SETTING_BOXES).forEach(function (k) { $(SETTING_BOXES[k]).checked = !!s[k]; }); });
   }
@@ -471,7 +446,13 @@
       state.lastPreview = r;
     }).catch(function (e) { if (seq !== previewSeq) return; box.textContent = ''; $('importError').hidden = false; $('importError').textContent = e.message; $('importGo').disabled = true; });
   }
-  $('import').onclick = function () { $('importFile').click(); };
+  // Import opens a small menu: from a file, or from DSM's reverse proxy rules
+  function menu(open) { $('importMenu').hidden = !open; $('import').setAttribute('aria-expanded', open ? 'true' : 'false'); }
+  $('import').onclick = function (ev) { ev.stopPropagation(); menu($('importMenu').hidden); };
+  document.addEventListener('click', function () { menu(false); });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') menu(false); });
+  $('importFileBtn').onclick = function () { menu(false); $('importFile').click(); };
+  $('importProxyBtn').onclick = function () { menu(false); openProxyImport(); };
   $('importFile').onchange = function () {
     var f = this.files[0]; this.value = '';
     if (!f) return;
@@ -503,7 +484,7 @@
   api('GET', 'me').then(function (me) {
     if (!me.isAdmin) { say('Only DSM administrators can manage shortcuts. You are signed in as ' + me.user + '.', true); $('hint').hidden = true; return; }
     enable(true);
-    return load().then(loadSettings).then(refreshPending).then(function () { loadRules(); }).then(function () {
+    return load().then(loadSettings).then(refreshPending).then(function () {
       // re-apply who may see each shortcut: heals any rule DSM lost, costs two quick calls
       return api('POST', 'sync').then(function () {
         if (notice === 'applied') { say('The menu is updated. Reload the DSM page to see it in the main menu.'); }
