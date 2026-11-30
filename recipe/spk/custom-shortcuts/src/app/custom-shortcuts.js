@@ -41,16 +41,16 @@
     // stop, start, wait until the package answers again; reopen the window afterwards when asked to
     function restartPackage(reopen) {
         if (busy) { return Promise.resolve(true); }   // a restart is already under way and picks up everything saved so far
-        busy = true;
+        busy = true; window.CustomShortcutsBusy = true;
         return call("stop").then(function () { return start(1); }).then(function () { return backUp(Date.now() + 60000); })
             .then(function () {
-                busy = false; window.CustomShortcutsPending = 0; window.CustomShortcutsNotice = true;
+                busy = false; window.CustomShortcutsBusy = false; window.CustomShortcutsPending = 0; window.CustomShortcutsNotice = true;
                 window.CustomShortcutsHighlight(window.CustomShortcutsFresh); window.CustomShortcutsFresh = [];
                 if (reopen && SYNO.SDS.AppLaunch) { SYNO.SDS.AppLaunch("SYNO.SDS.CustomShortcuts.Application"); }   // reopen if DSM closed it
                 return true;
             })
             .catch(function () {
-                busy = false;
+                busy = false; window.CustomShortcutsBusy = false;
                 Ext.MessageBox.alert("Custom Shortcuts", "The package could not be restarted automatically. Start Custom Shortcuts in Package Center, then reload this page.");
                 return false;
             });
@@ -109,14 +109,12 @@ Ext.define("SYNO.SDS.CustomShortcuts.MainWindow", {
         }, cfg)]);
 
         // leaving with saved changes the menu does not show yet: offer to update it first
+        // leaving with changes the menu does not show yet only asks "close anyway?": OK closes, Cancel stays. Updating the
+        // menu is the Update menu button's job. A restart that Update menu started closes this window itself, without asking.
         this.on("beforeclose", function () {
             var n = window.CustomShortcutsPending || 0;
-            if (!n || this.csLeaving) { return true; }
-            this.csLeaving = true;
-            // a plain browser confirm: it cannot fail to draw, unlike a dialog opened while this window is closing
-            var update = window.confirm(n + (n === 1 ? " change is" : " changes are") + " not in the DSM menu yet.\n\nOK updates the menu now (DSM closes this window for a few seconds).\nCancel closes the window and leaves the menu as it is; the changes stay saved.");
-            if (update) { window.CustomShortcutsRestart(false); return false; }
-            return true;
+            if (!n || window.CustomShortcutsBusy) { return true; }
+            return window.confirm(n + (n === 1 ? " change is" : " changes are") + " not in the DSM menu yet. Close anyway?\n\nThe changes stay saved. Use Update menu in the status bar to apply them.");
         }, this);
     }
 });
