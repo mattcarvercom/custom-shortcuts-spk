@@ -25,6 +25,9 @@ function mockDsm(state) {
       return req.on('end', () => {
         const form = new URLSearchParams(Buffer.concat(chunks).toString());
         state.calls.push({ api: form.get('api'), method: form.get('method'), as: ok ? s.user : null });
+        if (ok && s.is_admin && form.get('api') === 'SYNO.Core.AppPortal.ReverseProxy' && form.get('method') === 'list') {
+          return res.end(JSON.stringify({ success: !state.failProxy, data: { entries: state.proxy || [] } }));
+        }
         if (ok && s.is_admin && form.get('method') === 'get' && form.get('api') === 'SYNO.Core.AppPriv.Rule') {
           const pre = `${form.get('entity_type')}/${form.get('entity_name')}/`;
           return res.end(JSON.stringify({ success: !state.failPriv, data: { rules: [...state.rules].filter(k => k.startsWith(pre)).map(k => ({ app_id: k.slice(pre.length), allow_ip: ['0.0.0.0'], deny_ip: [] })) } }));
@@ -41,7 +44,7 @@ function mockDsm(state) {
   });
 }
 
-async function setup(t) {
+async function setup(t, extra = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-'));
   const dsmState = { rules: new Set(), calls: [], failPriv: false };
   const dsm = mockDsm(dsmState); await new Promise(r => dsm.listen(0, '127.0.0.1', r));
@@ -50,7 +53,7 @@ async function setup(t) {
   fs.writeFileSync(baseConfig, fs.readFileSync(path.join(SRC, 'app/config')));
   const socket = path.join(dir, 's.sock');
   const app = createApp({ base: '/custom-shortcuts', db: path.join(dir, 'db.sqlite'), uiDir: ui, baseConfig, web: path.join(SRC, 'web'), socket,
-    dsmUrl: `http://127.0.0.1:${dsm.address().port}` });
+    dsmUrl: `http://127.0.0.1:${dsm.address().port}`, ...extra });
   app.regenerate();
   await new Promise(r => app.server.listen(socket, r));
   t.after(() => { app.close(); dsm.close(); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -68,7 +71,7 @@ async function setup(t) {
   });
   const config = () => JSON.parse(fs.readFileSync(path.join(ui, 'config'), 'utf8'));
   const images = () => fs.existsSync(path.join(ui, 'images')) ? fs.readdirSync(path.join(ui, 'images')).sort() : [];
-  return { call, config, images, ui, dsm: dsmState };
+  return { call, config, images, ui, dsm: dsmState, app };
 }
 
 test('serves the page publicly with a strict CSP; everything under /api needs DSM', async (t) => {
@@ -437,4 +440,151 @@ test('import: the limit applies to the result, and upsert can change hidden', as
   const r = await call('POST', '/api/import', { body: { format: 'custom-shortcuts', schemaVersion: 2, mode: 'upsert', shortcuts: [{ title: 'A', url: 'https://a.example/', hidden: true }] } });
   assert.deepEqual(r.json.updated, ['A']);
   assert.equal((await call('GET', '/api/shortcuts')).json.find(s => s.id === a).hidden, true);
+});
+
+// ---- liveness, fetch from address, reverse proxy rules -----------------------------------------------------------------
+const Net = require('../recipe/spk/custom-shortcuts/src/net.js');
+const listen = (handler) => new Promise((resolve) => { const srv = http.createServer(handler); srv.listen(0, '127.0.0.1', () => resolve(srv)); });
+const base = (srv) => `http://127.0.0.1:${srv.address().port}`;
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>';
+const PNG_BYTES = Buffer.from(PNG.split(',')[1], 'base64');
+
+test('liveness: any answer is up except gateway errors; refused and silent targets are down; redirects are not followed', async (t) => {
+  const seen = [];
+  const srv = await listen((req, res) => {
+    seen.push({ url: req.url, cookie: req.headers.cookie, auth: req.headers.authorization });
+    const code = Number(req.url.slice(1)) || 200;
+    if (req.url === '/redir') { res.writeHead(302, { Location: '/target' }); return res.end(); }
+    if (req.url === '/hang') return;   // never answers
+    res.writeHead(code); res.end('x'.repeat(5000));
+  });
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  for (const code of [200, 204, 301, 401, 403, 404, 500]) assert.equal((await Net.probe(`${base(srv)}/${code}`)).state, 'up', String(code));
+  for (const code of [502, 503, 504, 520, 521, 522, 523, 524]) { const r = await Net.probe(`${base(srv)}/${code}`); assert.equal(r.state, 'down', String(code)); assert.match(r.reason, /gateway error/); }
+  assert.equal((await Net.probe(`${base(srv)}/redir`)).code, 302, 'the redirect is the answer; it is not followed');
+  assert.equal(seen.filter(x => x.url === '/target').length, 0);
+  const gone = await Net.probe('http://127.0.0.1:1/'); assert.equal(gone.state, 'down'); assert.match(gone.reason, /ECONNREFUSED/);
+  const slow = await Net.probe(`${base(srv)}/hang`, { timeout: 300 }); assert.equal(slow.state, 'down'); assert.match(slow.reason, /timed out/);
+  assert.ok(seen.every(x => !x.cookie && !x.auth), 'no cookies or credentials are ever sent');
+  assert.equal((await Net.probe('ftp://127.0.0.1/')).state, 'down');
+});
+
+test('check now returns a result per shortcut and the list carries the last result; monitor setting feeds /api/status', async (t) => {
+  const srv = await listen((req, res) => { res.writeHead(req.url === '/dead' ? 502 : 404); res.end(); });
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  const { call } = await setup(t);
+  const up = await add(call, 'Up', `${base(srv)}/page`), down = await add(call, 'Down', `${base(srv)}/dead`), nothing = await add(call, 'Nothing', 'http://127.0.0.1:1/');
+  assert.equal((await call('GET', '/api/shortcuts')).json[0].status, null, 'unknown until checked');
+  const r = (await call('POST', '/api/check', { body: {} })).json.results;
+  assert.equal(r[up].state, 'up'); assert.equal(r[down].state, 'down'); assert.equal(r[nothing].state, 'down');
+  const list = (await call('GET', '/api/shortcuts')).json;
+  assert.equal(list.find(x => x.id === up).status.state, 'up'); assert.ok(list.find(x => x.id === up).status.at > 0);
+  assert.deepEqual(Object.keys((await call('POST', '/api/check', { body: { ids: [down] } })).json.results), [String(down)]);
+  assert.equal((await call('POST', '/api/check', { as: 'usr', body: {} })).status, 403);
+  // /api/status says nothing until monitoring is on; then any signed-in user gets the ones they can see
+  assert.deepEqual((await call('GET', '/api/status', { as: 'usr' })).json, { monitor: false, down: [] });
+  await call('PUT', '/api/settings', { body: { monitor: true } });
+  await call('PUT', `/api/shortcuts/${down}`, { body: { title: 'Down', url: `${base(srv)}/dead`, audience: 'everyone' } });
+  await call('POST', '/api/check', { body: {} });
+  assert.deepEqual((await call('GET', '/api/status')).json, { monitor: true, down: [down, nothing].sort((a, b) => a - b) });
+  assert.deepEqual((await call('GET', '/api/status', { as: 'usr' })).json, { monitor: true, down: [down] }, 'a non-administrator only learns about shortcuts they can see');
+  assert.equal((await call('GET', '/api/status', { as: null })).status, 401);
+});
+
+test('automatic hiding: only after consecutive failures, never for a flapping target, undone after consecutive successes, one pending change per round', async (t) => {
+  let mode = 'dead';
+  const srv = await listen((req, res) => { res.writeHead(mode === 'dead' ? 503 : 200); res.end(); });
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  const { call, config, app } = await setup(t);
+  const a = await add(call, 'A', `${base(srv)}/`), b = await add(call, 'B', `${base(srv)}/`);
+  await call('PUT', '/api/settings', { body: { autohide: true } });
+  const pending = async () => (await call('GET', '/api/menu')).json.pending;
+  const p0 = await pending();
+  await app.tick(); await app.tick();
+  assert.deepEqual(menuIds(config), [a, b], 'two failures are not enough');
+  mode = 'ok'; await app.tick(); mode = 'dead';
+  await app.tick(); await app.tick();
+  assert.deepEqual(menuIds(config), [a, b], 'a good answer in between resets the count (flapping)');
+  await app.tick();
+  assert.deepEqual(menuIds(config), [], 'three in a row hides both');
+  assert.equal(await pending(), p0 + 1, 'both shortcuts hidden in one round = one pending change');
+  const list = (await call('GET', '/api/shortcuts')).json; assert.ok(list.every(x => x.autoHidden && !x.hidden));
+  mode = 'ok'; await app.tick(); await app.tick();
+  assert.deepEqual(menuIds(config), [], 'still hidden after two good answers');
+  await app.tick();
+  assert.deepEqual(menuIds(config), [a, b], 'back after three good answers');
+  // turning the option off brings automatically hidden shortcuts back at once
+  mode = 'dead'; for (let i = 0; i < 3; i++) await app.tick();
+  assert.deepEqual(menuIds(config), []);
+  await call('PUT', '/api/settings', { body: { autohide: false } });
+  assert.deepEqual(menuIds(config), [a, b]);
+  // a shortcut hidden by hand is not checked and not flipped by the monitor
+  await call('PATCH', `/api/shortcuts/${a}`, { body: { hidden: true } }); await call('PUT', '/api/settings', { body: { autohide: true } });
+  for (let i = 0; i < 4; i++) await app.tick();
+  assert.deepEqual((await call('GET', '/api/shortcuts')).json.map(x => [x.id, x.hidden, x.autoHidden]), [[a, true, false], [b, false, true]]);
+});
+
+test('fetch from address: manifest and page tags give a title, comment and the biggest icon; text is cleaned; sign-in pages give no title', async (t) => {
+  const site = await listen((req, res) => {
+    const send = (type, body) => { res.writeHead(200, { 'Content-Type': type }); res.end(body); };
+    if (req.url === '/') return send('text/html', `<html><head><title>Wiki &amp; Notes | My NAS</title><meta name="description" content="Team  notes &lt;b&gt;here&lt;/b&gt;‮">
+      <link rel="manifest" href="/m.json"><link rel="icon" href="/small.png" sizes="16x16"><link rel="apple-touch-icon" href="/touch.png"></head></html>`);
+    if (req.url === '/m.json') return send('application/manifest+json', JSON.stringify({ name: 'Notes App', description: 'From the manifest', icons: [{ src: '/svg', type: 'image/svg+xml', sizes: 'any' }, { src: '/small.png', sizes: '48x48' }] }));
+    if (req.url === '/svg') return send('image/svg+xml', SVG);
+    if (req.url === '/small.png' || req.url === '/touch.png') return send('image/png', PNG_BYTES);
+    if (req.url === '/plain') return send('text/html', '<title>Dashboard | Plain host</title><link rel="icon" href="/touch.png" sizes="180x180">');
+    if (req.url === '/bad') return send('text/html', '<title>x</title><link rel="icon" href="/nothing">');
+    if (req.url === '/login') return send('text/html', '<title>Sign in</title>');
+    if (req.url === '/jump') { res.writeHead(302, { Location: '/auth/login?next=/' }); return res.end(); }
+    if (req.url === '/auth/login') return send('text/html', '<title>My Secret App</title>');
+    res.writeHead(404); res.end('no');
+  });
+  t.after(() => { site.closeAllConnections(); site.close(); });
+  const { call } = await setup(t);
+  const f = async (path) => (await call('POST', '/api/fetch', { body: { url: base(site) + path } }));
+  const full = (await f('/')).json;
+  assert.equal(full.title, 'Notes App', 'the manifest name wins');
+  assert.equal(full.comment, 'From the manifest');
+  assert.equal(full.icon.type, 'image/svg+xml', 'the largest icon wins (an SVG scales to any size)');
+  assert.match(full.icon.dataUrl, /^data:image\/svg\+xml;base64,/);
+  const plain = (await f('/plain')).json;
+  assert.equal(plain.title, 'Dashboard', 'the page title is used when there is no manifest; the site-name suffix is trimmed');
+  const generic = (await f('/login')).json; assert.equal(generic.title, '', 'a generic sign-in title is not suggested');
+  const jump = (await f('/jump')).json; assert.equal(jump.title, '', 'a redirect to a login page gives no title'); assert.match(jump.notes.join(' '), /sign-in page/);
+  const nop = (await f('/bad')).json; assert.equal(nop.icon, null); assert.match(nop.notes.join(' '), /No usable icon/);
+  // text from a page is cleaned before it is offered
+  const cleaned = Net.clean('Team  notes <b>here</b>‮ & more', 'comment'); assert.equal(cleaned, 'Team notes here & more');
+  assert.equal(Net.clean('x'.repeat(100), 'title').length, 60); assert.equal(Net.clean('<<>>', 'title'), '');
+  assert.equal((await call('POST', '/api/fetch', { body: { url: 'ftp://x/' } })).status, 400);
+  assert.equal((await call('POST', '/api/fetch', { body: { url: 'http://127.0.0.1:1/' } })).status, 502);
+  assert.equal((await call('POST', '/api/fetch', { as: 'usr', body: { url: base(site) } })).status, 403);
+  // titles with a site-name suffix keep the part that names the host
+  assert.equal(Net.trimTitle('Dashboard | gitea', 'gitea.example.com'), 'Dashboard | gitea'.split(' | ')[1]);
+  assert.equal(Net.trimTitle('Plain', 'x.example'), 'Plain');
+});
+
+test('fetch from address: big pages and images are cut off, and redirects are capped', async (t) => {
+  const site = await listen((req, res) => {
+    if (req.url === '/big') { res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(Buffer.concat([PNG_BYTES, Buffer.alloc(2 * 1024 * 1024)])); }
+    if (req.url.startsWith('/loop')) { res.writeHead(302, { Location: '/loop' + Math.random() }); return res.end(); }
+    if (req.url === '/') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<title>T</title><link rel="icon" href="/big" sizes="512x512">'); }
+    res.writeHead(404); res.end();
+  });
+  t.after(() => { site.closeAllConnections(); site.close(); });
+  const r = await Net.fetchFromAddress(base(site) + '/');
+  assert.equal(r.icon, null, 'an icon over the size limit is not used');
+  await assert.rejects(() => Net.getBytes(base(site) + '/loop'), /too many redirects/);
+});
+
+test('reverse proxy rules are read through DSM as the administrator; failures say so', async (t) => {
+  const { call, dsm } = await setup(t);
+  dsm.proxy = [
+    { UUID: 'u1', description: 'wiki', frontend: { fqdn: 'Wiki.Example.Test', port: 443, protocol: 1 }, backend: { fqdn: 'localhost', port: 3008, protocol: 0 } },
+    { UUID: 'u2', description: 'plain', frontend: { fqdn: 'plain.test', port: 8080, protocol: 0 }, backend: {} },
+    { UUID: 'u3', frontend: null },
+  ];
+  const r = (await call('GET', '/api/proxy')).json.rules;
+  assert.deepEqual(r.map(x => [x.description, x.url, x.scheme, x.host, x.port]), [['wiki', 'https://wiki.example.test/', 'https', 'wiki.example.test', 443], ['plain', 'http://plain.test:8080/', 'http', 'plain.test', 8080]]);
+  assert.equal((await call('GET', '/api/proxy', { as: 'usr' })).status, 403);
+  dsm.failProxy = true; assert.equal((await call('GET', '/api/proxy')).status, 502);
 });

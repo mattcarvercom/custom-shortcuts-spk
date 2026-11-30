@@ -4,11 +4,24 @@ const http = require('node:http'), fs = require('node:fs'), os = require('node:o
 const R = require('node:path').join(__dirname, '../recipe/spk/custom-shortcuts/src');
 const { createApp } = require(R + '/server.js');
 const SESS = { adm: { token: 'tok-adm', user: 'boss', is_admin: true }, usr: { token: 'tok-usr', user: 'pleb', is_admin: false } };
-const nameOf = (pg) => pg.locator('.item .name').evaluate(e => e.firstChild.textContent);
+const PROXY = [];
+const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes].find(n => n.nodeType === 3).textContent);
 (async () => {
   const dsm = http.createServer((q, s) => { const m = /id=([^;]+)/.exec(q.headers.cookie || ''); const x = m && SESS[m[1]]; const ok = x && q.headers['x-syno-token'] === x.token;
-    s.setHeader('Content-Type', 'application/json'); if (q.method === 'POST') { q.resume(); return s.end(JSON.stringify({ success: true, data: { rules: [] } })); } s.end(JSON.stringify({ data: { Session: ok ? { user: x.user, is_admin: x.is_admin } : { is_admin: false } } })); });
+    s.setHeader('Content-Type', 'application/json');
+    if (q.method === 'POST') { const ch = []; q.on('data', c => ch.push(c)); return q.on('end', () => { const f = new URLSearchParams(Buffer.concat(ch).toString());
+      if (f.get('api') === 'SYNO.Core.AppPortal.ReverseProxy') return s.end(JSON.stringify({ success: true, data: { entries: PROXY } }));
+      s.end(JSON.stringify({ success: true, data: { rules: [] } })); }); } s.end(JSON.stringify({ data: { Session: ok ? { user: x.user, is_admin: x.is_admin } : { is_admin: false } } })); });
   await new Promise(r => dsm.listen(0, '127.0.0.1', r));
+  const PNGBUF = fs.readFileSync(R + '/custom-shortcuts.png');
+  const site = http.createServer((q, r) => {
+    if (q.url === '/') { r.writeHead(200, { 'Content-Type': 'text/html' }); return r.end('<title>Fetched App | Somewhere</title><meta name="description" content="Found by reading the page"><link rel="apple-touch-icon" href="/i.png" sizes="180x180">'); }
+    if (q.url === '/i.png') { r.writeHead(200, { 'Content-Type': 'image/png' }); return r.end(PNGBUF); }
+    if (q.url === '/dead') { r.writeHead(502); return r.end(); }
+    r.writeHead(404); r.end();
+  });
+  await new Promise(r => site.listen(0, '127.0.0.1', r));
+  const SITE = `http://127.0.0.1:${site.address().port}`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-')); fs.mkdirSync(path.join(dir, 'app'));
   const app = createApp({ base: '/custom-shortcuts', db: path.join(dir, 'db'), uiDir: path.join(dir, 'app'), baseConfig: R + '/app/config', web: R + '/web', socket: '', dsmUrl: 'http://127.0.0.1:' + dsm.address().port });
   app.regenerate();
@@ -48,7 +61,7 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => e.firstChild.text
   await p.fill('#fTitle', 'Gitea Git');
   const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.click('#pick')]);
   await chooser.setFiles(R + '/custom-shortcuts.png');
-  await p.click('#save'); await p.waitForFunction(() => document.querySelector('.item .name').firstChild.textContent === 'Gitea Git');
+  await p.click('#save'); await p.waitForFunction(() => [...document.querySelector('.item .name').childNodes].find(n => n.nodeType === 3).textContent === 'Gitea Git');
   assert.equal(cfg()['.url'][id].title, 'Gitea Git');
   assert.deepEqual(pngSize(path.join(dir, `app/images/s${n}_72.png`)), [72, 72]);
   // live validation: errors show while typing, Save stays disabled until valid
@@ -134,8 +147,39 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => e.firstChild.text
   const lit = '&lt;b&gt;x&lt;/b&gt; &amp;';
   await p.click('#add'); await p.fill('#fTitle', lit); await p.fill('#fUrl', 'https://a.example/'); await p.click('#save');
   await p.waitForFunction(() => document.querySelectorAll('.item').length === 2);
-  assert.equal(await p.evaluate(() => [...document.querySelectorAll('.item .name')].map(e => e.firstChild.textContent).includes('&lt;b&gt;x&lt;/b&gt; &amp;')), true);
+  assert.equal(await p.evaluate(() => [...document.querySelectorAll('.item .name')].map(e => [...e.childNodes].find(n => n.nodeType === 3).textContent).includes('&lt;b&gt;x&lt;/b&gt; &amp;')), true);
   assert.equal(await p.locator('.item b').count(), 0);
+  // fetch from address: suggestions appear in a preview; only ticked ones are applied; typed text is never overwritten by default
+  await p.click('#add'); await p.fill('#fUrl', SITE + '/'); await p.fill('#fComment', 'my own note');
+  await p.click('#fetchBtn'); await p.waitForSelector('#fetchBox:not([hidden])');
+  assert.equal(await p.innerText('#sugTitle'), 'Fetched App'); assert.equal(await p.isChecked('#useTitle'), true);
+  assert.equal(await p.isChecked('#useComment'), false, 'a comment that is already typed is not offered for overwriting by default');
+  assert.equal(await p.isChecked('#useIcon'), true); assert.match(await p.innerText('#sugIconNote'), /apple-touch-icon/);
+  assert.equal(await p.inputValue('#fTitle'), '', 'nothing is applied until the administrator accepts');
+  await p.click('#fetchApply'); assert.equal(await p.inputValue('#fTitle'), 'Fetched App'); assert.equal(await p.inputValue('#fComment'), 'my own note');
+  await p.click('#save'); await p.waitForFunction(() => document.querySelectorAll('.item').length === 3);
+  const fetched = Object.entries(cfg()['.url']).find(([, v]) => v.title === 'Fetched App'); assert.match(fetched[1].icon, /images\/s\d+_\{0\}\.png/);
+  await p.click('#add'); await p.fill('#fUrl', 'http://127.0.0.1:1/'); await p.click('#fetchBtn');
+  await p.waitForFunction(() => /could not read/.test(document.getElementById('fetchMsg').textContent)); await p.click('#cancel');
+  // liveness: dots, Check now, and the two settings
+  await p.click('#checkNow'); await p.waitForFunction(() => /not answering|answered/.test(document.getElementById('status').textContent));
+  assert.equal(await p.locator('.dot.up').count(), 1, 'the fetched site answers (404 counts as up)'); assert.equal(await p.locator('.dot.down').count(), 2, 'gitea.example and a.example do not exist');
+  assert.match(await p.locator('.dot.down').first().getAttribute('title'), /Not answering/);
+  await p.click('#settings'); await p.check('#sMonitor'); await p.waitForFunction(() => /Setting saved/.test(document.getElementById('status').innerText));
+  await p.check('#sAutohide'); await p.waitForFunction(() => document.getElementById('sAutohide').checked); await p.click('#settingsClose');
+  assert.equal((await (await fetch(`${URL}api/status`, { headers: { Cookie: 'id=adm', 'X-SYNO-TOKEN': SESS.adm.token } })).json()).monitor, true);
+  await p.click('#settings'); await p.uncheck('#sAutohide'); await p.uncheck('#sMonitor'); await p.waitForFunction(() => !document.getElementById('sMonitor').checked); await p.click('#settingsClose');
+  // reverse proxy: rules without a shortcut are offered; the inverse marker and filter appear
+  PROXY.push({ UUID: 'a', description: 'photos', frontend: { fqdn: 'photos.lan.test', port: 443, protocol: 1 }, backend: {} },
+             { UUID: 'b', description: 'known', frontend: { fqdn: '127.0.0.1', port: Number(SITE.split(':').pop()), protocol: 0 }, backend: {} });
+  await p.click('#proxy'); await p.waitForSelector('#proxyList input');
+  assert.equal(await p.locator('#proxyList input').count(), 1, 'the rule that already has a shortcut is not offered');
+  await p.uncheck('#proxyFetch'); await p.click('#proxyGo'); await p.waitForFunction(() => document.querySelectorAll('.item').length === 4);
+  assert.ok(Object.values(cfg()['.url']).some(v => v.title === 'Photos' && v.url === 'https://photos.lan.test/'));
+  assert.equal(await p.locator('.badge:has-text("Not behind the DSM proxy")').count(), 2, 'two of the four have no proxy rule; the matching ones are not flagged');
+  await p.check('#proxyFilter'); assert.equal(await p.locator('.item').count(), 2); await p.uncheck('#proxyFilter');
+  for (const t of ['Photos', 'Fetched App']) { await p.locator('.item', { hasText: t }).first().locator('button:has-text("Delete")').click(); await p.waitForFunction((x) => ![...document.querySelectorAll('.item .name')].some(e => [...e.childNodes].find(n => n.nodeType === 3).textContent.includes(x)), t); }
+  PROXY.length = 0;
   // --- inside the DSM window: changes only raise a notice; Update menu asks the desktop code to restart the package once
   {
     const ctx = await browser.newContext(); await ctx.addCookies([{ name: 'id', value: 'adm', url: URL }]);
@@ -173,7 +217,7 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => e.firstChild.text
   const c = await browser.newContext(); const q = await c.newPage(); await q.goto(URL);
   await q.waitForSelector('#status:not([hidden])'); assert.match(await q.locator('#status').innerText(), /Open Custom Shortcuts from the DSM main menu/);
 
-  assert.deepEqual(problems, [], 'no console errors / CSP violations (the form never sends an invalid request)');
+  assert.deepEqual(problems.filter(x => !/status of 502/.test(x)), [], 'no console errors / CSP violations (the form never sends an invalid request)');
   console.log('E2E OK');
-  await browser.close(); app.close(); dsm.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await browser.close(); app.close(); dsm.close(); site.close(); fs.rmSync(dir, { recursive: true, force: true });
 })().catch(e => { console.error('E2E FAILED:', e.message, e.stack.split('\n').filter(l => l.includes('e2e.js')).join(' | ')); process.exit(1); });

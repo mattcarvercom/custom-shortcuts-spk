@@ -78,3 +78,13 @@ label.check.danger small { color:var(--danger); font-weight:400; }
 .previewBox { border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:var(--card); font-size:13px; max-height:180px; overflow:auto; }
 .previewBox ul { margin:4px 0 0 18px; padding:0; } .previewBox .none { color:var(--muted); }
 dialog#importDlg { width:min(560px, 94vw); }
+
+.dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; vertical-align:1px; background:var(--muted); opacity:.5; flex:none; }
+.dot.up { background:#2da44e; opacity:1; } .dot.down { background:var(--danger); opacity:1; }
+.fetchrow { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.fetchpick { display:flex; gap:12px; align-items:flex-start; }
+.fetchtext { display:flex; flex-direction:column; gap:6px; min-width:0; flex:1; }
+.fetchtext b { word-break:break-word; font-weight:600; }
+#fetchIcon { width:48px; height:48px; border-radius:10px; background:var(--card); border:1px solid var(--line); flex:none; }
+#fetchBox .buttons { margin-top:8px; }
+#proxyList label.check { padding:3px 0; } #proxyList small { word-break:break-all; }

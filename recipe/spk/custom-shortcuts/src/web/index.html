@@ -13,6 +13,7 @@
     <button id="add" class="primary" disabled>Add shortcut</button>
     <button id="export" disabled title="Save all shortcuts, with their icons, to a JSON file as a backup, to share, or to move them to another NAS.">Export</button>
     <button id="import" disabled title="Add or update shortcuts from a file made with Export. You see what would change before anything does.">Import</button>
+    <button id="proxy" disabled title="List the services DSM's reverse proxy already publishes and add the ones that have no shortcut yet.">From reverse proxy</button>
     <button id="settings" disabled title="Choose how the shortcuts are shown in the DSM menu.">Settings</button>
     <input id="importFile" type="file" accept="application/json,.json" hidden>
   </div>
@@ -25,6 +26,8 @@
 <div class="toolbar">
   <span id="count" class="count"></span>
   <span class="bulk">
+    <button id="checkNow" type="button" disabled title="Ask each address whether anything answers. Any reply counts, even an error page; connection failures and gateway errors (502, 503, 504) do not.">Check now</button>
+    <label id="proxyFilterWrap" class="inline" hidden><input type="checkbox" id="proxyFilter"> Not behind the DSM proxy</label>
     <button id="showAll" type="button" disabled title="Put every shortcut back in the menu.">Show all</button>
     <button id="hideAll" type="button" disabled title="Take every shortcut out of the menu without deleting any. Show all brings them back.">Hide all</button>
   </span>
@@ -50,6 +53,18 @@
     <h2 id="editorTitle">Add shortcut</h2>
     <label><span class="lab">Title <span class="help" tabindex="0" role="note" aria-label="The name shown under the icon in the DSM main menu. Keep it short; up to 60 characters." data-tip="The name shown under the icon in the DSM main menu. Keep it short; up to 60 characters.">?</span></span> <input id="fTitle" aria-describedby="eTitle" maxlength="60" required><small class="fielderr" id="eTitle" role="alert" hidden></small></label>
     <label><span class="lab">Address <span class="help" tabindex="0" role="note" aria-label="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://." data-tip="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://.">?</span></span> <input id="fUrl" aria-describedby="eUrl" type="url" placeholder="https://app.example.com/" required><small class="fielderr" id="eUrl" role="alert" hidden></small><small class="warn" id="wUrl" hidden></small></label>
+    <div class="fetchrow"><button type="button" id="fetchBtn" title="The NAS reads this address once to suggest a title, a comment and an icon. Nothing is saved until you choose.">Fetch title, comment and icon</button><span id="fetchMsg" class="hint small" aria-live="polite"></span></div>
+    <div id="fetchBox" class="previewBox" hidden>
+      <div class="fetchpick">
+        <canvas id="fetchIcon" width="48" height="48" aria-label="Suggested icon"></canvas>
+        <div class="fetchtext">
+          <label class="check"><input type="checkbox" id="useTitle"> <span>Title: <b id="sugTitle"></b></span></label>
+          <label class="check"><input type="checkbox" id="useComment"> <span>Comment: <b id="sugComment"></b></span></label>
+          <label class="check"><input type="checkbox" id="useIcon"> <span>Icon <small id="sugIconNote"></small></span></label>
+        </div>
+      </div>
+      <div class="buttons"><button type="button" id="fetchDismiss">Not now</button><button type="button" id="fetchApply" class="primary">Use selected</button></div>
+    </div>
     <label><span class="lab">Visible to <span class="help" tabindex="0" role="note" aria-label="Who sees this shortcut in the DSM main menu. Administrators only: members of the administrators group. Everyone: every DSM user. This only hides the menu entry; it does not protect the website itself." data-tip="Who sees this shortcut in the DSM main menu. Administrators only: members of the administrators group. Everyone: every DSM user. This only hides the menu entry; it does not protect the website itself.">?</span></span>
       <select id="fAudience">
         <option value="admins">Administrators only</option>
@@ -84,8 +99,21 @@
     <h2>Settings</h2>
     <label class="check"><input type="checkbox" id="sEnabled"> <span>Show custom shortcuts in the DSM menu<small>Turn off to take every shortcut out of the menu at once. Nothing is deleted and each shortcut keeps its own shown or hidden setting.</small></span></label>
     <label class="check"><input type="checkbox" id="sMark"> <span>Mark custom shortcuts with an asterisk<small>Adds * to each title in the menu, so you can tell your shortcuts from DSM's own apps. The saved titles do not change.</small></span></label>
+    <label class="check"><input type="checkbox" id="sMonitor"> <span>Check every minute whether the addresses answer<small>The NAS contacts each shown shortcut's address once a minute (liveness only: any reply counts, nothing is read or followed). Unreachable ones get a red dot in this list, and a red dot on their icon in the DSM main menu. Off by default.</small></span></label>
+    <label class="check"><input type="checkbox" id="sAutohide"> <span>Hide a shortcut automatically when its address stops answering<small>After 3 failed checks in a row it leaves the menu, and it returns after 3 good ones. Needs the check above. Shortcuts you hid yourself are never touched.</small></span></label>
     <p class="hint small">Setting changes reach the menu when you press Update menu.</p>
     <div class="buttons"><button id="settingsClose" type="submit" class="primary">Close</button></div>
+  </form>
+</dialog>
+<dialog id="proxyDlg">
+  <form id="proxyForm" method="dialog" class="importForm">
+    <h2>From reverse proxy</h2>
+    <p class="hint" id="proxyInfo">These are the addresses DSM's reverse proxy already publishes and that have no shortcut yet.</p>
+    <div id="proxyList" class="previewBox"></div>
+    <label class="check"><input type="checkbox" id="proxyFetch" checked> <span>Also read each address for its icon, title and comment<small>The NAS contacts each selected address once. Without this, a letter tile and the rule's name are used.</small></span></label>
+    <p id="proxyProgress" class="hint small" aria-live="polite"></p>
+    <p id="proxyError" class="error" role="alert" hidden></p>
+    <div class="buttons"><button type="button" id="proxyCancel">Cancel</button><button type="submit" id="proxyGo" class="primary" disabled>Add selected</button></div>
   </form>
 </dialog>
 <dialog id="importDlg">

@@ -7,7 +7,7 @@
   var notice = hash.get('n');
   if (token) history.replaceState(null, '', location.pathname);       // keep the token out of the address bar
   var $ = function (id) { return document.getElementById(id); };
-  var state = { items: [], editing: null, icons: null, iconTouched: false, selected: {}, pending: 0, settings: {}, importFile: null };
+  var state = { items: [], editing: null, icons: null, iconTouched: false, selected: {}, pending: 0, settings: {}, importFile: null, rules: null };
 
   function h(tag, props) {
     var el = document.createElement(tag);
@@ -66,7 +66,7 @@
     return load().then(refreshPending).then(function () { say(done); });
   }
 
-  var CONTROLS = ['add', 'export', 'import', 'settings', 'filter', 'showAll', 'hideAll'];
+  var CONTROLS = ['add', 'export', 'import', 'proxy', 'settings', 'filter', 'checkNow', 'showAll', 'hideAll'];
   function enable(on) { CONTROLS.forEach(function (id) { $(id).disabled = !on; }); $('applyMenu').disabled = !on; }
 
   // ---- the list -------------------------------------------------------------------------------------------------------
@@ -78,10 +78,12 @@
   function render() {
     var ul = $('list'); ul.textContent = '';
     var total = state.items.length, needle = $('filter').value.trim().toLowerCase();
-    var shown = !needle ? state.items : state.items.filter(function (it) {
-      return (it.title + '\n' + it.url + '\n' + it.comment).toLowerCase().indexOf(needle) !== -1;
+    var onlyOutside = state.rules && $('proxyFilter').checked;
+    var shown = state.items.filter(function (it) {
+      if (onlyOutside && proxyRule(it)) return false;
+      return !needle || (it.title + '\n' + it.url + '\n' + it.comment).toLowerCase().indexOf(needle) !== -1;
     });
-    $('count').textContent = total === 0 ? '' : needle ? shown.length + ' of ' + total + ' shortcuts' : total + (total === 1 ? ' shortcut' : ' shortcuts');
+    $('count').textContent = total === 0 ? '' : (needle || onlyOutside) ? shown.length + ' of ' + total + ' shortcuts' : total + (total === 1 ? ' shortcut' : ' shortcuts');
     shown.forEach(function (it) {
       var icon = it.icon ? h('img', { src: it.icon, alt: '' }) : h('div', { 'class': 'noicon' });
       var pick = h('input', { type: 'checkbox', 'class': 'pick', 'aria-label': 'Select ' + it.title });
@@ -96,11 +98,12 @@
       clone.onclick = function () { openClone(it); };
       exp.onclick = function () { exportIds([it.id], false); };
       del.onclick = function () { remove(it); };
-      var name = h('div', { 'class': 'name' }, document.createTextNode(it.title), h('span', { 'class': 'badge', text: it.audience === 'everyone' ? 'Everyone' : 'Administrators' }));
+      var name = h('div', { 'class': 'name' }, statusDot(it), document.createTextNode(it.title), h('span', { 'class': 'badge', text: it.audience === 'everyone' ? 'Everyone' : 'Administrators' }));
       if (it.hidden) name.appendChild(h('span', { 'class': 'badge', text: 'Hidden' }));
       if (it.autoHidden) name.appendChild(h('span', { 'class': 'badge warnb', text: 'Hidden: target not answering' }));
+      if (state.rules && !proxyRule(it)) name.appendChild(h('span', { 'class': 'badge', text: 'Not behind the DSM proxy', title: 'No DSM reverse proxy rule publishes this address.' }));
       ul.appendChild(h('li', { 'class': 'item' + (it.hidden || it.autoHidden ? ' hidden' : '') }, pick, icon,
-        h('div', { 'class': 'text' }, name, h('div', { 'class': 'meta', text: (it.comment ? it.comment + ' · ' : '') + it.url })),
+        h('div', { 'class': 'text' }, name, h('div', { 'class': 'meta', text: (it.comment ? it.comment + ' · ' : '') + it.url + (state.rules && proxyRule(it) ? ' · proxy rule: ' + proxyRule(it).description : '') })),
         h('div', { 'class': 'btns' }, vis, edit, clone, exp, del)));
     });
     $('empty').hidden = total > 0;
@@ -114,6 +117,113 @@
       render();
     });
   }
+
+  // ---- is anything answering? -----------------------------------------------------------------------------------------
+  function ago(ms) { var s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; }
+  function statusDot(it) {
+    var st = it.status;
+    var tip = !st ? 'Not checked yet. Use Check now.' : st.state === 'up' ? 'Answering' + (st.code ? ' (HTTP ' + st.code + ')' : '') + ', checked ' + ago(st.at) + '.' : 'Not answering (' + (st.reason || 'no reason given') + '), checked ' + ago(st.at) + '.';
+    return h('span', { 'class': 'dot ' + (!st ? 'unk' : st.state), title: tip, role: 'img', 'aria-label': tip });
+  }
+  $('checkNow').onclick = function () {
+    enable(false); say('Checking ' + plural(state.items.length, 'address', 'addresses') + '…');
+    api('POST', 'check', {}).then(function () { return load(); }).then(function () {
+      var down = state.items.filter(function (it) { return it.status && it.status.state === 'down'; }).length;
+      say(down ? plural(down, 'address is', 'addresses are') + ' not answering.' : 'Every address answered.', down > 0);
+    }).catch(function (e) { say(e.message, true); }).then(function () { enable(true); });
+  };
+  // while the background check runs, keep the dots fresh
+  setInterval(function () { if (state.settings.monitor && !document.hidden && !$('editor').open) load().catch(function () {}); }, 30000);
+
+  // ---- reverse proxy rules ---------------------------------------------------------------------------------------------
+  function hostOf(url) { try { var u = new URL(url); return { scheme: u.protocol.replace(':', ''), host: u.hostname.toLowerCase(), port: Number(u.port) || (u.protocol === 'https:' ? 443 : 80) }; } catch (e) { return null; } }
+  function proxyRule(it) {
+    var a = hostOf(it.url); if (!a || !state.rules) return null;
+    return state.rules.filter(function (r) { return r.scheme === a.scheme && r.host === a.host && r.port === a.port; })[0] || null;
+  }
+  function loadRules() {
+    return api('GET', 'proxy').then(function (r) { state.rules = r.rules; $('proxyFilterWrap').hidden = false; render(); }).catch(function () { state.rules = null; $('proxyFilterWrap').hidden = true; });
+  }
+  $('proxyFilter').onchange = render;
+  function titleFromRule(r) { var t = String(r.description || '').replace(/\s+/g, ' ').trim(); t = t ? t.charAt(0).toUpperCase() + t.slice(1) : r.host; return Rules.title(t) ? r.host.slice(0, 60) : t; }
+  function colorFor(text) { var n = 0; for (var i = 0; i < text.length; i++) n = (n * 31 + text.charCodeAt(i)) >>> 0; return 'hsl(' + (n % 360) + ',55%,42%)'; }
+  function masterFromDataUrl(src) {
+    return new Promise(function (ok, no) { var img = new Image(); img.onload = function () { try { ok({ master: masterFromImage(img), size: Math.max(img.naturalWidth || 0, img.naturalHeight || 0) }); } catch (e) { no(e); } }; img.onerror = function () { no(new Error('unreadable image')); }; img.src = src; });
+  }
+  $('proxy').onclick = function () {
+    $('proxyError').hidden = true; $('proxyProgress').textContent = '';
+    api('GET', 'proxy').then(function (r) {
+      state.rules = r.rules; $('proxyFilterWrap').hidden = false; render();
+      var known = {}; state.items.forEach(function (it) { var a = hostOf(it.url); if (a) known[a.scheme + '|' + a.host + '|' + a.port] = true; });
+      var fresh = r.rules.filter(function (x) { return !known[x.scheme + '|' + x.host + '|' + x.port]; });
+      var box = $('proxyList'); box.textContent = '';
+      if (!fresh.length) { box.appendChild(h('span', { 'class': 'none', text: r.rules.length ? 'Every proxy rule already has a shortcut.' : 'DSM has no reverse proxy rules.' })); }
+      fresh.forEach(function (x, i) {
+        var cb = h('input', { type: 'checkbox', 'data-i': String(i) }); cb.checked = true; cb.onchange = function () { $('proxyGo').disabled = !box.querySelector('input:checked'); };
+        box.appendChild(h('label', { 'class': 'check' }, cb, h('span', {}, document.createTextNode(titleFromRule(x)), h('small', { text: x.url }))));
+      });
+      state.freshRules = fresh;
+      $('proxyGo').disabled = fresh.length === 0;
+      $('proxyDlg').showModal();
+    }).catch(function (e) { say(e.message, true); });
+  };
+  $('proxyCancel').onclick = function () { $('proxyDlg').close(); };
+  $('proxyForm').onsubmit = function (ev) {
+    ev.preventDefault();
+    var picked = [].slice.call($('proxyList').querySelectorAll('input:checked')).map(function (c) { return state.freshRules[Number(c.getAttribute('data-i'))]; });
+    if (!picked.length) return;
+    var fetchIt = $('proxyFetch').checked, out = [];
+    $('proxyGo').disabled = true; $('proxyError').hidden = true;
+    picked.reduce(function (chain, rule, i) {
+      return chain.then(function () {
+        $('proxyProgress').textContent = (fetchIt ? 'Reading ' : 'Preparing ') + (i + 1) + ' of ' + picked.length + '…';
+        var sc = { title: titleFromRule(rule), comment: '', url: rule.url, audience: 'admins' };
+        var tile = function () { sc.icons = sizedFrom(masterFromTile(Array.from(sc.title)[0] || '?', colorFor(rule.host))); };
+        if (!fetchIt) { tile(); out.push(sc); return; }
+        return api('POST', 'fetch', { url: rule.url }).then(function (f) {
+          if (f.title && !Rules.title(f.title)) sc.title = f.title;
+          if (f.comment && !Rules.comment(f.comment)) sc.comment = f.comment;
+          return f.icon ? masterFromDataUrl(f.icon.dataUrl).then(function (m) { sc.icons = sizedFrom(m.master); }, tile) : tile();
+        }).catch(tile).then(function () { out.push(sc); });
+      });
+    }, Promise.resolve()).then(function () {
+      return api('POST', 'import', { format: 'custom-shortcuts', schemaVersion: 2, mode: 'add', shortcuts: out });
+    }).then(function (r) {
+      $('proxyDlg').close(); return afterChange('Added ' + plural(r.new.length, 'shortcut', 'shortcuts') + ' from the reverse proxy rules.');
+    }).catch(function (e) { $('proxyError').hidden = false; $('proxyError').textContent = e.message; $('proxyGo').disabled = false; });
+  };
+
+  // ---- fetch title, comment and icon from the address (one button press, suggestions only) -------------------
+  var suggestion = null;
+  function fetchMessage(t, isErr) { $('fetchMsg').textContent = t || ''; $('fetchMsg').className = 'hint small' + (isErr ? ' error' : ''); }
+  $('fetchBtn').onclick = function () {
+    var u = $('fUrl').value.trim();
+    if (Rules.url(u)) { fetchMessage('Type a valid address first.', true); return; }
+    $('fetchBtn').disabled = true; $('fetchBox').hidden = true; fetchMessage('Reading ' + u + '…');
+    api('POST', 'fetch', { url: u }).then(function (f) {
+      var iconP = f.icon ? masterFromDataUrl(f.icon.dataUrl).catch(function () { return null; }) : Promise.resolve(null);
+      return iconP.then(function (m) {
+        suggestion = { title: f.title, comment: f.comment, icon: m };
+        if (!f.title && !f.comment && !m) { fetchMessage((f.notes && f.notes.join(' ')) || 'Nothing useful was found at this address.'); return; }
+        fetchMessage((f.notes || []).join(' '));
+        $('sugTitle').textContent = f.title || '(none found)'; $('sugComment').textContent = f.comment || '(none found)';
+        $('useTitle').disabled = !f.title; $('useTitle').checked = !!f.title && !$('fTitle').value.trim();
+        $('useComment').disabled = !f.comment; $('useComment').checked = !!f.comment && !$('fComment').value.trim();
+        $('useIcon').disabled = !m; $('useIcon').checked = !!m && !state.iconTouched && !(state.editing && state.editing.icon);
+        $('sugIconNote').textContent = m ? '(' + (f.icon.source || 'found') + (m.size ? ', ' + m.size + ' px' : '') + (m.size && m.size < 256 ? ' — small, may look soft' : '') + ')' : '(none found)';
+        var c = $('fetchIcon').getContext('2d'); c.clearRect(0, 0, 48, 48); if (m) c.drawImage(m.master, 0, 0, 48, 48);
+        $('fetchBox').hidden = false;
+      });
+    }).catch(function (e) { fetchMessage(e.message, true); }).then(function () { $('fetchBtn').disabled = false; });
+  };
+  $('fetchDismiss').onclick = function () { $('fetchBox').hidden = true; suggestion = null; };
+  $('fetchApply').onclick = function () {
+    if (!suggestion) return;
+    if ($('useTitle').checked && suggestion.title) { $('fTitle').value = suggestion.title; $('fTitle').dataset.touched = '1'; }
+    if ($('useComment').checked && suggestion.comment) { $('fComment').value = suggestion.comment; }
+    if ($('useIcon').checked && suggestion.icon) { setIcons(suggestion.icon.master, suggestion.icon.size); }
+    $('fetchBox').hidden = true; suggestion = null; fetchMessage(''); validateForm(false);
+  };
 
   // ---- show / hide ----------------------------------------------------------------------------------------------------
   function setHidden(ids, hidden) {
@@ -133,7 +243,7 @@
   $('selClear').onclick = function () { state.selected = {}; render(); };
 
   // ---- settings -------------------------------------------------------------------------------------------------------
-  var SETTING_BOXES = { enabled: 'sEnabled', mark: 'sMark' };
+  var SETTING_BOXES = { enabled: 'sEnabled', mark: 'sMark', monitor: 'sMonitor', autohide: 'sAutohide' };
   function loadSettings() {
     return api('GET', 'settings').then(function (s) { state.settings = s; Object.keys(SETTING_BOXES).forEach(function (k) { $(SETTING_BOXES[k]).checked = !!s[k]; }); });
   }
@@ -248,7 +358,7 @@
     if (src) { var img = new Image(); img.onload = function () { p.drawImage(img, 0, 0, 64, 64); }; img.src = src; }
   }
   function openEditor(it, from) {
-    state.editing = it || null; state.icons = null; state.iconTouched = false; formError('');
+    state.editing = it || null; state.icons = null; state.iconTouched = false; formError(''); $('fetchBox').hidden = true; fetchMessage(''); suggestion = null;
     FIELDS.forEach(function (f) { delete $(f[0]).dataset.touched; });
     var src = it || from;
     $('editorTitle').textContent = it ? 'Edit shortcut' : from ? 'Clone shortcut' : 'Add shortcut';
@@ -393,7 +503,7 @@
   api('GET', 'me').then(function (me) {
     if (!me.isAdmin) { say('Only DSM administrators can manage shortcuts. You are signed in as ' + me.user + '.', true); $('hint').hidden = true; return; }
     enable(true);
-    return load().then(loadSettings).then(refreshPending).then(function () {
+    return load().then(loadSettings).then(refreshPending).then(function () { loadRules(); }).then(function () {
       // re-apply who may see each shortcut: heals any rule DSM lost, costs two quick calls
       return api('POST', 'sync').then(function () {
         if (notice === 'applied') { say('The menu is updated. Reload the DSM page to see it in the main menu.'); }

@@ -44,5 +44,5 @@
       return u.protocol + '//' + u.hostname.toLowerCase() + (u.port ? ':' + u.port : '') + path + u.search;
     } catch (e) { return String(value).trim().toLowerCase(); }
   }
-  return { LIMITS: LIMITS, title: title, comment: comment, url: url, urlKey: urlKey };
+  return { LIMITS: LIMITS, HIDDEN: HIDDEN, title: title, comment: comment, url: url, urlKey: urlKey };
 });
