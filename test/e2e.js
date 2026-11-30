@@ -166,11 +166,12 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   await p.click('#settings'); await p.check('#sMark');
   await until(() => (Object.values(cfg()['.url'] || {})[0] || {}).title === 'Gitea Git *');
   assert.equal(Object.values(cfg()['.url'])[0].title, 'Gitea Git *'); assert.equal(await nameOf(p), 'Gitea Git');
-  await p.uncheck('#sMark'); await p.uncheck('#sEnabled');
+  await p.uncheck('#sMark'); await p.locator('label.switch:has(#sEnabled)').click();
+  await p.waitForSelector('#offNote:not([hidden])'); assert.match(await p.innerText('#offNote'), /globally disabled/);
   await p.waitForFunction(() => document.getElementById('sEnabled').checked === false);
   await until(() => cfg()['.url'] === undefined);
   assert.equal(cfg()['.url'], undefined); assert.equal(await p.locator('.item').count(), 1);
-  await p.check('#sEnabled'); await p.click('#settingsClose'); await p.waitForFunction(() => document.getElementById('settingsDlg').open === false);
+  await p.locator('label.switch:has(#sEnabled)').click(); await p.waitForSelector('#offNote', { state: 'hidden' }); await p.click('#settingsClose'); await p.waitForFunction(() => document.getElementById('settingsDlg').open === false);
   assert.equal(Object.keys(cfg()['.url']).length, 1);
   // paste: an image on the clipboard becomes the icon; an empty clipboard says so
   await p.click('#add'); await p.fill('#fTitle', 'Pasted'); await p.fill('#fUrl', 'https://paste.example/');

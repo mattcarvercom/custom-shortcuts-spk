@@ -231,8 +231,10 @@
 
   // ---- settings -------------------------------------------------------------------------------------------------------
   var SETTING_BOXES = { enabled: 'sEnabled', mark: 'sMark' };
+  // while the global switch is off the status bar says so, in red, until it is turned back on
+  function renderOff() { $('offNote').hidden = state.settings.enabled !== false; }
   function loadSettings() {
-    return api('GET', 'settings').then(function (s) { state.settings = s; Object.keys(SETTING_BOXES).forEach(function (k) { $(SETTING_BOXES[k]).checked = !!s[k]; }); });
+    return api('GET', 'settings').then(function (s) { state.settings = s; renderOff(); Object.keys(SETTING_BOXES).forEach(function (k) { $(SETTING_BOXES[k]).checked = !!s[k]; }); });
   }
   $('settings').onclick = function () { $('settingsDlg').showModal(); };
   $('deleteAll').onclick = function () {
@@ -245,7 +247,7 @@
   Object.keys(SETTING_BOXES).forEach(function (k) {
     $(SETTING_BOXES[k]).onchange = function () {
       var body = {}; body[k] = this.checked;
-      api('PUT', 'settings', body).then(function (s) { state.settings = s; return afterChange(); }).catch(function (e) { say(e.message, true); return loadSettings(); });
+      api('PUT', 'settings', body).then(function (s) { state.settings = s; renderOff(); return afterChange(); }).catch(function (e) { say(e.message, true); return loadSettings(); });
     };
   });
 

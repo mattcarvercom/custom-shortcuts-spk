@@ -146,3 +146,5 @@ input.letter { width:44px; text-align:center; padding:7px 4px; }
 .dangerzone button { color:var(--danger); border-color:var(--danger); flex:none; }
 .dangerzone button:hover:not(:disabled) { background:var(--danger); color:#fff; }
 
+
+.offnote { color:var(--danger); font-weight:600; white-space:nowrap; }

@@ -109,7 +109,7 @@
 <dialog id="settingsDlg">
   <form method="dialog" class="settingsForm">
     <h2>Settings</h2>
-    <label class="switch"><input type="checkbox" role="switch" id="sEnabled"><span class="track" aria-hidden="true"></span><span class="swtext">Show custom shortcuts in the DSM menu<small>Turn off to hide every shortcut at once. Nothing is deleted.</small></span></label>
+    <label class="switch"><input type="checkbox" role="switch" id="sEnabled"><span class="track" aria-hidden="true"></span><span class="swtext">Enable custom shortcuts<small>Turn off to hide every shortcut from the DSM menu at once. Nothing is deleted.</small></span></label>
     <label class="switch"><input type="checkbox" role="switch" id="sMark"><span class="track" aria-hidden="true"></span><span class="swtext">Mark custom shortcuts with an asterisk<small>Adds * to titles in the menu.</small></span></label>
     <p class="hint small">Menu changes apply when you press Update menu.</p>
     <div class="dangerzone">
@@ -149,6 +149,7 @@
 </dialog>
 <footer id="statusbar">
   <span id="count" class="count"></span>
+  <span id="offNote" class="offnote" role="status" hidden>Custom shortcuts are globally disabled</span>
   <span id="status" role="status" hidden></span>
   <span id="pending" class="pending" hidden>
     <span id="pendingText"></span>
