@@ -300,6 +300,8 @@ test('special characters: control, invisible, direction-changing and markup char
 
 test('the browser rules (web/validate.js) are the ones the server enforces and report readable messages', () => {
   const Rules = require(path.join(SRC, 'web/validate.js'));
+  assert.equal(Rules.letter(''), ''); assert.equal(Rules.letter('Q'), ''); assert.equal(Rules.letter('é'), ''); assert.equal(Rules.letter('😀'), '');
+  assert.match(Rules.letter('ab'), /single/); assert.match(Rules.letter('<'), /visible/); assert.match(Rules.letter('\u200b'), /visible/);
   assert.equal(Rules.title('Gitea'), ''); assert.match(Rules.title(''), /required/); assert.match(Rules.title('x'.repeat(61)), /too long \(61 of 60/);
   assert.match(Rules.url('example.com'), /http:\/\/ or https/); assert.match(Rules.url('https://u:p@h/'), /user name or password/);
   assert.equal(Rules.comment(''), ''); assert.match(Rules.comment('a\nb'), /line-break/);

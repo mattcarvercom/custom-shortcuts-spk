@@ -137,3 +137,7 @@ input[type=text], input[type=search], input[type=url], input:not([type]) { curso
 .toolbar { gap:10px; } .toolbar .bulk { display:flex; gap:6px; } .toolbar .bulk button { padding:4px 10px; }
 .selcount { font-weight:600; white-space:nowrap; }
 .menu.left { left:0; right:auto; }
+
+.inrow { display:flex; gap:6px; align-items:stretch; } .inrow input { flex:1; min-width:0; } .inrow .iconbtn { flex:none; }
+input.letter { width:44px; text-align:center; padding:7px 4px; }
+#fetchMsg { margin:-4px 0 0; }

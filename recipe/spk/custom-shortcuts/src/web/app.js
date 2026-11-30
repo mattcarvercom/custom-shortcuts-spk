@@ -187,7 +187,7 @@
 
   // ---- fetch title, comment and icon from the address (one button press, suggestions only) -------------------
   var suggestion = null;
-  function fetchMessage(t, isErr) { $('fetchMsg').textContent = t || ''; $('fetchMsg').className = 'hint small' + (isErr ? ' error' : ''); }
+  function fetchMessage(t, isErr) { $('fetchMsg').hidden = !t; $('fetchMsg').textContent = t || ''; $('fetchMsg').className = 'hint small' + (isErr ? ' error' : ''); }
   $('fetchBtn').onclick = function () {
     var u = $('fUrl').value.trim();
     if (Rules.url(u)) { fetchMessage('Type a valid address first.', true); return; }
@@ -198,11 +198,13 @@
         suggestion = { title: f.title, comment: f.comment, icon: m };
         if (!f.title && !f.comment && !m) { fetchMessage((f.notes && f.notes.join(' ')) || 'Nothing useful was found at this address.'); return; }
         fetchMessage((f.notes || []).join(' '));
-        $('sugTitle').textContent = f.title || '(none found)'; $('sugComment').textContent = f.comment || '(none found)';
-        $('useTitle').disabled = !f.title; $('useTitle').checked = !!f.title && !$('fTitle').value.trim();
-        $('useComment').disabled = !f.comment; $('useComment').checked = !!f.comment && !$('fComment').value.trim();
-        $('useIcon').disabled = !m; $('useIcon').checked = !!m && !state.iconTouched && !(state.editing && state.editing.icon);
-        $('sugIconNote').textContent = m ? '(' + (f.icon.source || 'found') + (m.size ? ', ' + m.size + ' px' : '') + (m.size && m.size < 256 ? ' — small, may look soft' : '') + ')' : '(none found)';
+        $('sugTitle').textContent = f.title || ''; $('sugComment').textContent = f.comment || '';
+        // only what was found is offered; nothing found for a part means no row for it
+        $('rowTitle').hidden = !f.title; $('rowComment').hidden = !f.comment; $('rowIcon').hidden = !m;
+        $('useTitle').checked = !!f.title && !$('fTitle').value.trim();
+        $('useComment').checked = !!f.comment && !$('fComment').value.trim();
+        $('useIcon').checked = !!m && !state.iconTouched && !(state.editing && state.editing.icon);
+        $('sugIconNote').textContent = m ? '(' + (f.icon.source || 'found') + (m.size ? ', ' + m.size + ' px' : '') + (m.size && m.size < 256 ? ' — small, may look soft' : '') + ')' : '';
         var c = $('fetchIcon').getContext('2d'); c.clearRect(0, 0, 48, 48); if (m) c.drawImage(m.master, 0, 0, 48, 48);
         $('fetchBox').hidden = false;
       });
@@ -276,7 +278,8 @@
       ? 'This image is only ' + sourceSize + ' pixels wide, so the largest menu icons will look soft. A bigger image looks better.'
       : 'Square images work best. They are resized in your browser.';
   }
-  function firstLetter() { var t = $('fTitle').value.trim(); return t ? Array.from(t)[0] : '?'; }
+  // the tile shows the chosen character, or the first letter of the title when none is chosen
+  function tileLetter() { var l = $('fLetter').value.trim(); if (l && !Rules.letter(l)) return l; var t = $('fTitle').value.trim(); return t ? Array.from(t)[0] : '?'; }
   function useImageSource(src, onFail) {
     var img = new Image();
     img.onload = function () { try { setIcons(masterFromImage(img), Math.max(img.naturalWidth || 0, img.naturalHeight || 0)); } catch (e) { onFail('Could not use that image.'); } };
@@ -292,7 +295,7 @@
   }
   $('pick').onclick = function () { $('iconFile').click(); };
   $('iconFile').onchange = function () { var f = this.files[0]; this.value = ''; if (f) useImageBlob(f); };
-  $('tile').onclick = function () { setIcons(masterFromTile(firstLetter(), $('fColor').value)); };
+  $('tile').onclick = function () { if (!checkField(FIELDS[3], true)) return; setIcons(masterFromTile(tileLetter(), $('fColor').value)); };
   // paste an image from the clipboard (focus the paste box and press Ctrl+V), or drop an image file on it
   function fromClipboard(ev, strict) {
     var items = (ev.clipboardData && ev.clipboardData.items) || [], file = null;
@@ -311,7 +314,7 @@
   function formError(msg) { var e = $('formError'); e.hidden = !msg; e.textContent = msg || ''; }
   // Live validation: a field is checked as you type once it has content, and always when you leave it. Save stays
   // disabled until every field passes. The rules live in validate.js, shared with the server.
-  var FIELDS = [['fTitle', 'eTitle', Rules.title], ['fUrl', 'eUrl', Rules.url], ['fComment', 'eComment', Rules.comment]];
+  var FIELDS = [['fTitle', 'eTitle', Rules.title], ['fUrl', 'eUrl', Rules.url], ['fComment', 'eComment', Rules.comment], ['fLetter', 'eLetter', Rules.letter]];
   function checkField(f, show) {
     var input = $(f[0]), msg = f[2](input.value), box = $(f[1]);
     var showIt = show && !!msg;
@@ -342,7 +345,7 @@
   }
   function openEditor(it, from) {
     state.editing = it || null; state.icons = null; state.iconTouched = false; formError(''); $('fetchBox').hidden = true; fetchMessage(''); suggestion = null;
-    FIELDS.forEach(function (f) { delete $(f[0]).dataset.touched; });
+    FIELDS.forEach(function (f) { delete $(f[0]).dataset.touched; }); $('fLetter').value = '';
     var src = it || from;
     $('editorTitle').textContent = it ? 'Edit shortcut' : from ? 'Clone shortcut' : 'Add shortcut';
     $('fTitle').value = it ? it.title : from ? from.title + ' copy' : ''; $('fComment').value = src ? src.comment : ''; $('fUrl').value = src ? src.url : '';
@@ -365,7 +368,7 @@
     ev.preventDefault(); formError('');
     if (!validateForm(true)) return;
     var body = { title: $('fTitle').value.trim(), comment: $('fComment').value.trim(), url: $('fUrl').value.trim(), audience: $('fAudience').value };
-    if (!state.editing && !state.iconTouched) setIcons(masterFromTile(firstLetter(), $('fColor').value));
+    if (!state.editing && !state.iconTouched) setIcons(masterFromTile(tileLetter(), $('fColor').value));
     if (state.iconTouched) body.icons = state.icons;
     $('save').disabled = true;
     var req = state.editing ? api('PUT', 'shortcuts/' + state.editing.id, body) : api('POST', 'shortcuts', body);

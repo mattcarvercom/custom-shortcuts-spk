@@ -71,6 +71,11 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   assert.match(await p.locator('#eUrl').innerText(), /http:\/\/ or https/); assert.equal(await p.isDisabled('#save'), true);
   await p.fill('#fUrl', 'https://ok.example/'); assert.equal(await p.isDisabled('#save'), false);
   await p.fill('#fTitle', 'x<y'); assert.match(await p.locator('#eTitle').innerText(), /cannot contain/); assert.equal(await p.isDisabled('#save'), true);
+  // the tile letter: one visible character, or empty for the title's first letter
+  await p.fill('#fUrl', 'https://ok.example/'); await p.fill('#fTitle', 'Bad'); await p.fill('#fLetter', 'ab');
+  assert.match(await p.locator('#eLetter').innerText(), /single character/); assert.equal(await p.isDisabled('#save'), true);
+  await p.fill('#fLetter', 'Q'); assert.equal(await p.locator('#eLetter').isVisible(), false); assert.equal(await p.isDisabled('#save'), false);
+  await p.fill('#fLetter', '<'); assert.match(await p.locator('#eLetter').innerText(), /visible/); await p.fill('#fLetter', '');
   await p.click('#cancel');
   // count and filter
   assert.equal(await p.locator('#count').innerText(), '1 shortcut total');
@@ -160,6 +165,7 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   assert.equal(await p.innerText('#sugTitle'), 'Fetched App'); assert.equal(await p.isChecked('#useTitle'), true);
   assert.equal(await p.isChecked('#useComment'), false, 'a comment that is already typed is not offered for overwriting by default');
   assert.equal(await p.isChecked('#useIcon'), true); assert.match(await p.innerText('#sugIconNote'), /apple-touch-icon/);
+  assert.equal(await p.locator('#rowTitle').isVisible() && await p.locator('#rowComment').isVisible() && await p.locator('#rowIcon').isVisible(), true, 'everything that was found is offered');
   assert.equal(await p.inputValue('#fTitle'), '', 'nothing is applied until the administrator accepts');
   await p.click('#fetchApply'); assert.equal(await p.inputValue('#fTitle'), 'Fetched App'); assert.equal(await p.inputValue('#fComment'), 'my own note');
   await p.click('#save'); await p.waitForFunction(() => document.querySelectorAll('.item').length === 3);

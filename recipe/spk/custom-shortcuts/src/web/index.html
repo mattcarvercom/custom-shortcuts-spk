@@ -19,6 +19,7 @@
   <symbol id="i-copy" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></symbol>
   <symbol id="i-delete" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></symbol>
   <symbol id="i-drop" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3c-.46-4.17-3.77-7.48-7.94-7.94V1h-2v2.06C6.83 3.52 3.52 6.83 3.06 11H1v2h2.06c.46 4.17 3.77 7.48 7.94 7.94V23h2v-2.06c4.17-.46 7.48-3.77 7.94-7.94H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
 </svg>
 <header>
@@ -63,15 +64,15 @@
   <form id="form" method="dialog" autocomplete="off">
     <h2 id="editorTitle">Add shortcut</h2>
     <label><span class="lab">Title <span class="help" tabindex="0" role="note" aria-label="The name shown under the icon in the DSM main menu. Keep it short; up to 60 characters." data-tip="The name shown under the icon in the DSM main menu. Keep it short; up to 60 characters.">?</span></span> <input id="fTitle" aria-describedby="eTitle" maxlength="60" required><small class="fielderr" id="eTitle" role="alert" hidden></small></label>
-    <label><span class="lab">Address <span class="help" tabindex="0" role="note" aria-label="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://." data-tip="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://.">?</span></span> <input id="fUrl" aria-describedby="eUrl" type="url" placeholder="https://app.example.com/" required><small class="fielderr" id="eUrl" role="alert" hidden></small><small class="warn" id="wUrl" hidden></small></label>
-    <div class="fetchrow"><button type="button" id="fetchBtn" title="The NAS reads this address once to suggest a title, a comment and an icon. Nothing is saved until you choose.">Fetch title, comment and icon</button><span id="fetchMsg" class="hint small" aria-live="polite"></span></div>
+    <label><span class="lab">Address <span class="help" tabindex="0" role="note" aria-label="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://." data-tip="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://.">?</span></span> <span class="inrow"><input id="fUrl" aria-describedby="eUrl" type="url" placeholder="https://app.example.com/" required><button type="button" id="fetchBtn" class="iconbtn" title="Look up this address: the NAS reads the page once and suggests a title, a comment and an icon. Nothing is saved until you choose what to use." aria-label="Look up title, comment and icon from this address"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg></button></span><small class="fielderr" id="eUrl" role="alert" hidden></small><small class="warn" id="wUrl" hidden></small></label>
+    <p id="fetchMsg" class="hint small" aria-live="polite" hidden></p>
     <div id="fetchBox" class="previewBox" hidden>
       <div class="fetchpick">
         <canvas id="fetchIcon" width="48" height="48" aria-label="Suggested icon"></canvas>
         <div class="fetchtext">
-          <label class="check"><input type="checkbox" id="useTitle"> <span>Title: <b id="sugTitle"></b></span></label>
-          <label class="check"><input type="checkbox" id="useComment"> <span>Comment: <b id="sugComment"></b></span></label>
-          <label class="check"><input type="checkbox" id="useIcon"> <span>Icon <small id="sugIconNote"></small></span></label>
+          <label class="check" id="rowTitle"><input type="checkbox" id="useTitle"> <span>Title: <b id="sugTitle"></b></span></label>
+          <label class="check" id="rowComment"><input type="checkbox" id="useComment"> <span>Comment: <b id="sugComment"></b></span></label>
+          <label class="check" id="rowIcon"><input type="checkbox" id="useIcon"> <span>Icon <small id="sugIconNote"></small></span></label>
         </div>
       </div>
       <div class="buttons"><button type="button" id="fetchDismiss">Not now</button><button type="button" id="fetchApply" class="primary">Use selected</button></div>
@@ -91,10 +92,11 @@
           <input id="iconFile" type="file" accept="image/*" hidden>
           <span id="pasteZone" class="paste" tabindex="0" role="button" aria-label="Paste or drop an image here" title="Click here, then press Ctrl+V (or Cmd+V) to paste an image from the clipboard. You can also drop an image file here.">Paste or drop image</span>
           <span class="or">or a letter tile:</span>
-          <input id="fColor" type="color" value="#3b6fd4" aria-label="Tile color">
+          <input id="fLetter" class="letter" maxlength="2" autocomplete="off" aria-describedby="eLetter" aria-label="Letter on the tile" title="The character on the tile. Leave empty to use the first letter of the title." placeholder="A"><input id="fColor" type="color" value="#3b6fd4" aria-label="Tile color">
           <button type="button" id="tile">Use letter tile</button>
         </div>
       </div>
+      <small class="fielderr" id="eLetter" role="alert" hidden></small>
       <p class="hint small" id="iconNote">Square images work best. They are resized in your browser.</p>
     </fieldset>
     <label><span class="lab">Comment <span class="help" tabindex="0" role="note" aria-label="Your own note, for organization only (for example which server it lives on, or who it is for). It is shown only in this list and is searchable with the filter. It does not appear in the DSM main menu. Optional; up to 200 characters." data-tip="Your own note, for organization only (for example which server it lives on, or who it is for). It is shown only in this list and is searchable with the filter. It does not appear in the DSM main menu. Optional; up to 200 characters.">?</span></span> <input id="fComment" aria-describedby="eComment" maxlength="200" placeholder="Optional, only shown in this list"><small class="fielderr" id="eComment" role="alert" hidden></small></label>

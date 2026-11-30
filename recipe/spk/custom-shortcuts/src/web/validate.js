@@ -44,5 +44,13 @@
       return u.protocol + '//' + u.hostname.toLowerCase() + (u.port ? ':' + u.port : '') + path + u.search;
     } catch (e) { return String(value).trim().toLowerCase(); }
   }
-  return { LIMITS: LIMITS, HIDDEN: HIDDEN, title: title, comment: comment, url: url, urlKey: urlKey };
+  // The character on a letter tile: empty (use the title's first letter) or exactly one visible character.
+  function letter(value) {
+    var v = typeof value === 'string' ? value.trim() : '';
+    if (!v) return '';
+    if (Array.from(v).length !== 1) return 'Use a single character';
+    if (HIDDEN.test(v) || MARKUP.test(v)) return 'Use a visible letter, digit or symbol';
+    return '';
+  }
+  return { LIMITS: LIMITS, HIDDEN: HIDDEN, title: title, comment: comment, url: url, urlKey: urlKey, letter: letter };
 });
