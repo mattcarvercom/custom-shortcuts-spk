@@ -3,7 +3,7 @@
 * { box-sizing: border-box; }
 [hidden] { display:none !important; }
 body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); }
-header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 18px 10px; flex-wrap:wrap; }
 h1 { margin:0; font-size:18px; font-weight:600; }
 .actions { display:flex; gap:8px; }
 button { font:inherit; padding:6px 14px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); cursor:pointer; }
@@ -107,7 +107,6 @@ label.switch input { position:absolute; left:0; top:1px; width:36px; height:20px
 .switch .swtext { font-weight:600; } .switch small { display:block; color:var(--muted); font-size:12px; font-weight:400; }
 .sprite { position:absolute; }
 
-.hint.intro { margin:12px 18px 10px; }
 .toolbar { padding:0 18px 8px; }
 .selall { margin-left:13px; }
 main { padding-top:0; }
@@ -147,6 +146,3 @@ input.letter { width:44px; text-align:center; padding:7px 4px; }
 .dangerzone button { color:var(--danger); border-color:var(--danger); flex:none; }
 .dangerzone button:hover:not(:disabled) { background:var(--danger); color:#fff; }
 
-.brand { min-width:0; flex:1 1 320px; } .brand h1 { line-height:1.2; }
-.sub { margin:2px 0 0; color:var(--muted); font-size:12px; max-width:560px; }
-header { align-items:flex-start; } .actions { margin-top:2px; }

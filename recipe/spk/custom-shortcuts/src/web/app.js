@@ -511,7 +511,7 @@
   // ---- start ----------------------------------------------------------------------------------------------------------
   if (!token) { say('Open Custom Shortcuts from the DSM main menu.', true); return; }
   api('GET', 'me').then(function (me) {
-    if (!me.isAdmin) { say('Only DSM administrators can manage shortcuts. You are signed in as ' + me.user + '.', true); $('hint').hidden = true; return; }
+    if (!me.isAdmin) { say('Only DSM administrators can manage shortcuts. You are signed in as ' + me.user + '.', true); return; }
     enable(true);
     return load().then(loadSettings).then(refreshPending).then(function () {
       // re-apply who may see each shortcut: heals any rule DSM lost, costs two quick calls
