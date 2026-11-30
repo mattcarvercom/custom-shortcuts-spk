@@ -381,7 +381,7 @@ test('the title marker is only in the menu, never in the stored title, and is re
 
 test('changes are counted as pending until the menu is rebuilt (a restart), and reads never count', async (t) => {
   const { call } = await setup(t);
-  assert.deepEqual((await call('GET', '/api/menu')).json, { pending: 0 });
+  assert.deepEqual((await call('GET', '/api/menu')).json, { pending: 0, fresh: [] });
   const a = await add(call, 'A', 'https://a.example/');
   await call('GET', '/api/shortcuts'); await call('GET', '/api/export');
   assert.equal((await call('GET', '/api/menu')).json.pending, 1);
@@ -681,4 +681,29 @@ test('a real export validates against the published schema; documented rules the
     assert.equal((await call('POST', '/api/import', { body: file })).status, 400, 'server rejects ' + JSON.stringify(sc).slice(0, 60));
   }
   assert.notDeepEqual(validate(SCHEMAS[2], { ...exp, schemaVersion: 1 }), [], 'a v2 file is not a v1 file');
+});
+
+// ---- what the desktop code needs: who sees what, new entries, desktop icons -------------------------------------------
+test('/api/desktop: every signed-in user gets the shortcuts they can see, only when the administrator turned desktop icons on', async (t) => {
+  const { call } = await setup(t);
+  const a = await add(call, 'Admin only', 'https://a.example/'), e = await add(call, 'For all', 'https://e.example/', { audience: 'everyone' }), h = await add(call, 'Hidden', 'https://h.example/', { audience: 'everyone', hidden: true });
+  assert.deepEqual((await call('GET', '/api/desktop')).json, { enabled: false, ids: [a, e].sort((x, y) => x - y) }, 'off by default; hidden ones are never listed');
+  assert.deepEqual((await call('GET', '/api/desktop', { as: 'usr' })).json.ids, [e]);
+  await call('PUT', '/api/settings', { body: { desktop: true } });
+  assert.equal((await call('GET', '/api/desktop', { as: 'usr' })).json.enabled, true);
+  await call('PUT', '/api/settings', { body: { enabled: false } });
+  assert.deepEqual((await call('GET', '/api/desktop')).json, { enabled: false, ids: [] }, 'the global switch empties the desktop list too');
+  assert.equal((await call('GET', '/api/desktop', { as: null })).status, 401);
+});
+
+test('entries that are new in the menu are reported once for the highlight; reading never adds any', async (t) => {
+  const { call } = await setup(t);
+  const a = await add(call, 'A', 'https://a.example/'), b = await add(call, 'B', 'https://b.example/', { hidden: true });
+  assert.deepEqual((await call('GET', '/api/menu')).json.fresh, [a], 'a new hidden shortcut is not in the menu, so nothing to highlight');
+  await call('PATCH', `/api/shortcuts/${b}`, { body: { hidden: false } });
+  assert.deepEqual((await call('GET', '/api/menu')).json.fresh.sort(), [a, b].sort());
+  await call('GET', '/api/shortcuts'); await call('GET', '/api/export');
+  const imp = await call('POST', '/api/import', { body: { format: 'custom-shortcuts', schemaVersion: 2, shortcuts: [{ title: 'C', url: 'https://c.example/' }, { title: 'D', url: 'https://d.example/', hidden: true }] } });
+  assert.deepEqual(imp.json.new, ['C', 'D']);
+  assert.equal((await call('GET', '/api/menu')).json.fresh.length, 3, 'imported visible ones count, hidden ones do not');
 });

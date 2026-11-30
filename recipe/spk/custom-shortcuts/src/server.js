@@ -93,6 +93,11 @@ function createApp(opts) {
   // fresh means the config written at startup is what DSM reads, which is why the counter lives in memory.
   let pending = 0;
   const touch = (n = 1) => { pending += n; };
+  // shortcuts that are new in the menu since it was last rebuilt: the desktop code highlights them once with DSM's own "new app" marker
+  const fresh = new Set();
+  const markFresh = (ids) => { for (const id of ids) fresh.add(id); };
+  // the shortcuts a given user sees in the menu right now
+  const shownTo = (sess) => (settings().enabled ? q.list.all() : []).filter(r => !r.hidden && !r.auto_hidden && (sess.isAdmin || r.audience === 'everyone'));
 
   // ---- DSM config + icon files ------------------------------------------------------------------------------
   function writeAtomic(file, data) {
@@ -376,12 +381,16 @@ function createApp(opts) {
       const down = q.list.all().filter(r => !r.hidden && !r.auto_hidden && (sess.isAdmin || r.audience === 'everyone') && (statusMap.get(r.id) || {}).state === 'down').map(r => r.id);
       return json(res, 200, { monitor: true, down });
     }
+    if (p === '/api/desktop' && req.method === 'GET') {   // any signed-in user: the shortcuts to keep on their desktop, if the administrator turned that on
+      const st = settings();
+      return json(res, 200, { enabled: st.enabled && st.desktop, ids: shownTo(sess).map(r => r.id) });
+    }
     if (!sess.isAdmin) throw new HttpError(403, 'DSM administrator required');
 
     if (p === '/api/shortcuts' && req.method === 'GET') return json(res, 200, q.list.all().map(view));
     if (p === '/api/shortcuts' && req.method === 'POST') {
       const sc = parseShortcut(await readBody(req));
-      const id = tx(() => create(sc)); regenerate(); touch();
+      const id = tx(() => create(sc)); regenerate(); touch(); if (!sc.hidden) markFresh([id]);
       await applyPrivileges(sess, grantsFor([id]));
       return json(res, 201, { id });
     }
@@ -399,7 +408,7 @@ function createApp(opts) {
       if (req.method === 'PATCH') {   // show or hide one shortcut without touching anything else
         const b = await readBody(req);
         if (!b || typeof b.hidden !== 'boolean') throw new HttpError(400, 'hidden (true or false) expected');
-        q.setHidden.run(b.hidden ? 1 : 0, id); q.setAuto.run(0, id); regenerate(); touch();
+        q.setHidden.run(b.hidden ? 1 : 0, id); q.setAuto.run(0, id); regenerate(); touch(); if (!b.hidden) markFresh([id]);
         return json(res, 200, { id, hidden: b.hidden });
       }
       if (req.method === 'DELETE') { tx(() => q.del.run(id)); regenerate(); touch(); await applyPrivileges(sess, [], [id]); return json(res, 200, { id }); }
@@ -438,14 +447,14 @@ function createApp(opts) {
       });
       return json(res, 200, { rules });
     }
-    if (p === '/api/menu' && req.method === 'GET') return json(res, 200, { pending });   // changes saved but not yet in DSM's menu
+    if (p === '/api/menu' && req.method === 'GET') return json(res, 200, { pending, fresh: [...fresh] });   // changes saved but not yet in DSM's menu
     if (p === '/api/visibility' && req.method === 'POST') {   // show all / hide all (or a chosen set) in one step
       const b = await readBody(req);
       if (!b || typeof b.hidden !== 'boolean') throw new HttpError(400, 'hidden (true or false) expected');
       let ids = q.list.all().map(r => r.id);
       if (b.ids !== undefined) { if (!Array.isArray(b.ids) || !b.ids.every(Number.isInteger)) throw new HttpError(400, 'ids must be a list of numbers'); const want = new Set(b.ids); ids = ids.filter(i => want.has(i)); }
       tx(() => { for (const id of ids) { q.setHidden.run(b.hidden ? 1 : 0, id); q.setAuto.run(0, id); } });
-      regenerate(); touch(ids.length ? 1 : 0);
+      regenerate(); touch(ids.length ? 1 : 0); if (!b.hidden) markFresh(ids);
       return json(res, 200, { changed: ids.length });
     }
     if (p === '/api/export' && req.method === 'GET') {
@@ -465,16 +474,18 @@ function createApp(opts) {
       const plan = planImport(list, mode);
       if (b.dryRun === true) return json(res, 200, summary(plan, true));
       const gone = mode === 'replace' ? q.list.all().map(r => r.id) : [];
+      const created = [];
       const ids = tx(() => {
         if (mode === 'replace') q.delAll.run();
         const touched = [];
         for (const it of plan.items) {
-          if (it.action === 'new') touched.push(create(it.sc));
+          if (it.action === 'new') { const nid = create(it.sc); created.push(nid); touched.push(nid); }
           else if (it.action === 'update') { const c = it.row; q.upd.run(it.sc.title, it.sc.comment, c.url, it.sc.audience || c.audience, it.sc.hidden === undefined ? c.hidden : (it.sc.hidden ? 1 : 0), c.id); if (it.sc.icons) storeIcons(c.id, it.sc.icons); touched.push(c.id); }
         }
         return touched;
       });
       regenerate(); if (ids.length || gone.length) touch();
+      markFresh(created.filter(id => !q.one.get(id).hidden));
       await applyPrivileges(sess, grantsFor(ids), gone.filter(g => !ids.includes(g)));
       return json(res, 200, { ...summary(plan, false), imported: plan.items.filter(i => i.action === 'new').length });
     }

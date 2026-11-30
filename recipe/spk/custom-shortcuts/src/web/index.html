@@ -101,7 +101,8 @@
     <label class="check"><input type="checkbox" id="sMark"> <span>Mark custom shortcuts with an asterisk<small>Adds * to each title in the menu, so you can tell your shortcuts from DSM's own apps. The saved titles do not change.</small></span></label>
     <label class="check"><input type="checkbox" id="sMonitor"> <span>Check every minute whether the addresses answer<small>The NAS contacts each shown shortcut's address once a minute (liveness only: any reply counts, nothing is read or followed). Unreachable ones get a red dot in this list, and a red dot on their icon in the DSM main menu. Off by default.</small></span></label>
     <label class="check"><input type="checkbox" id="sAutohide"> <span>Hide a shortcut automatically when its address stops answering<small>After 3 failed checks in a row it leaves the menu, and it returns after 3 good ones. Needs the check above. Shortcuts you hid yourself are never touched.</small></span></label>
-    <p class="hint small">Setting changes reach the menu when you press Update menu.</p>
+    <label class="check"><input type="checkbox" id="sDesktop"> <span>Also show the shortcuts on each person's desktop<small>When someone opens DSM, the shortcuts they can see are added to their desktop, so one click opens them. Each is added once: an icon someone removes stays removed. Hiding or deleting a shortcut, or turning this off, takes its desktop icons away again. Applies the next time each person opens DSM.</small></span></label>
+    <p class="hint small">Changes to what is in the menu reach it when you press Update menu.</p>
     <div class="buttons"><button id="settingsClose" type="submit" class="primary">Close</button></div>
   </form>
 </dialog>

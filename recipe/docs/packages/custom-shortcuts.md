@@ -19,9 +19,12 @@ Open **Custom Shortcuts** from the DSM main menu (administrators only).
 - **Add shortcut:** a title, an address (`http://` or `https://`), who can see it (administrators only, or everyone), an icon and an optional comment (a note for yourself, shown only in the list). Choose an image (any size; it is resized in your browser) or a colored letter tile. Every field has a **?** help hover, and fields are checked as you type: Save stays disabled until everything is valid.
 - **Count and filter:** the list shows how many shortcuts you have and a live filter over title, address and comment.
 - **Edit / Delete:** change or remove a shortcut at any time.
-- **Export / Import:** save your shortcuts, icons included, to a versioned JSON file (`schemaVersion`) and load them on another NAS. Import adds to the existing shortcuts and refuses files from a newer, unknown schema.
+- **Hide / Show:** keep a shortcut out of the DSM menu without deleting it, one at a time or all at once. **Settings** has a global switch that takes every shortcut out of the menu.
+- **Clone** copies a shortcut; **Fetch from address** suggests a title, comment and icon from the page (only when you click it); **From reverse proxy** lists your DSM reverse proxy rules and adds the ones you pick.
+- **Export / Import:** save all or only the selected shortcuts, icons included, to a versioned JSON file, optionally without your host name, and load it on another NAS. Import previews what would change and can add, update matching or replace all. The format is documented and has a JSON Schema in the upstream repository.
+- **Settings:** a `*` marker in menu titles; a red dot (and optional automatic hiding) for shortcuts whose address does not answer, checked every minute while on and by **Check now**; and desktop icons for everyone.
 
-Each change restarts the package for a few seconds (DSM only rebuilds its menu then), then reload the DSM page to see it. Drag icons in the main menu to reorder them, or drag one to the desktop to pin it there; both are DSM features and are remembered per user. Clicking a shortcut opens its address in a new browser tab. Note that DSM's own hover text for a menu entry reads "[Running]"; that comes from DSM and does not describe the target website.
+Changes are saved at once but reach the DSM menu when you press **Update menu** (or when you close the window and agree); that restarts the package for a few seconds, because DSM only rebuilds its menu then. Drag icons in the main menu to reorder them, or drag one to the desktop to pin it there; both are DSM features and are remembered per user. Clicking a shortcut opens its address in a new browser tab. Note that DSM's own hover text for a menu entry reads "[Running]"; that comes from DSM and does not describe the target website.
 
 ## How it works
 
@@ -37,7 +40,11 @@ Each change restarts the package for a few seconds (DSM only rebuilds its menu t
 /var/packages/custom-shortcuts/var/shortcuts.db
 ```
 
-The shortcuts live in the database and survive package upgrades. Uninstalling removes the menu entries immediately; DSM keeps the data folder, so reinstalling brings the shortcuts back. Delete `/volume1/@appdata/custom-shortcuts` to remove them permanently.
+The shortcuts live in the database and survive package upgrades. The uninstall wizard asks whether to keep your data (the default) or erase it (red option). Keeping it means reinstalling brings the shortcuts back; erasing removes `/volume1/@appdata/custom-shortcuts`. Either way the menu entries and the privilege rules this package added are removed.
+
+## Privacy
+
+The package makes outbound requests only to addresses you typed: the optional status check (a bare request, no cookies, body ignored) and *Fetch from address* (one click, a few small requests). It sends nothing to any third party and has no telemetry.
 
 ## Troubleshooting
 

@@ -44,13 +44,13 @@
       window.parent.postMessage({ type: 'custom-shortcuts:apply' }, location.origin);
     });
   }
-  function showPending(n) {
+  function showPending(n, fresh) {
     state.pending = n;
     $('pending').hidden = n === 0;
     $('pendingText').textContent = plural(n, 'change is', 'changes are') + ' saved but not in the DSM menu yet.';
-    if (window.parent !== window) { try { window.parent.postMessage({ type: 'custom-shortcuts:pending', pending: n }, location.origin); } catch (e) { /* no parent */ } }
+    if (window.parent !== window) { try { window.parent.postMessage({ type: 'custom-shortcuts:pending', pending: n, fresh: fresh || [] }, location.origin); } catch (e) { /* no parent */ } }
   }
-  function refreshPending() { return api('GET', 'menu').then(function (m) { showPending(m.pending); }).catch(function () {}); }
+  function refreshPending() { return api('GET', 'menu').then(function (m) { showPending(m.pending, m.fresh); }).catch(function () {}); }
   $('applyMenu').onclick = function () {
     enable(false); say('Updating the DSM menu…');
     applyMenu().then(function (ok) {
@@ -243,7 +243,7 @@
   $('selClear').onclick = function () { state.selected = {}; render(); };
 
   // ---- settings -------------------------------------------------------------------------------------------------------
-  var SETTING_BOXES = { enabled: 'sEnabled', mark: 'sMark', monitor: 'sMonitor', autohide: 'sAutohide' };
+  var SETTING_BOXES = { enabled: 'sEnabled', mark: 'sMark', monitor: 'sMonitor', autohide: 'sAutohide', desktop: 'sDesktop' };
   function loadSettings() {
     return api('GET', 'settings').then(function (s) { state.settings = s; Object.keys(SETTING_BOXES).forEach(function (k) { $(SETTING_BOXES[k]).checked = !!s[k]; }); });
   }
