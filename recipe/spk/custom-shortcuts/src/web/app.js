@@ -4,7 +4,6 @@
   var SIZES = [16, 24, 32, 48, 64, 72, 256];
   var hash = new URLSearchParams(location.hash.slice(1));
   var token = hash.get('t') || '';
-  var notice = hash.get('n');
   if (token) history.replaceState(null, '', location.pathname);       // keep the token out of the address bar
   var $ = function (id) { return document.getElementById(id); };
   var state = { items: [], editing: null, icons: null, iconTouched: false, selected: {}, pending: 0, settings: {}, importFile: null };
@@ -62,8 +61,7 @@
     applyMenu().then(function (ok) {
       enable(true);
       return load().then(refreshPending).catch(function () {}).then(function () {
-        if (ok) { say('Menu updated. Reload DSM to see it.'); }
-        else { say('Could not update the menu automatically. Restart Custom Shortcuts in Package Center, then reload DSM.', true); }
+        say(ok ? '' : 'Could not update the menu automatically. Restart Custom Shortcuts in Package Center.', !ok);
       });
     });
   };
@@ -520,7 +518,6 @@
     return load().then(loadSettings).then(refreshPending).then(function () {
       // re-apply who may see each shortcut: heals any rule DSM lost, costs two quick calls
       return api('POST', 'sync').then(function () {
-        if (notice === 'applied') { say('Menu updated. Reload DSM to see it.'); }
       }).catch(function (e) { say('Could not update who can see the shortcuts: ' + e.message, true); });
     });
   }).catch(function (e) { say(e.status === 401 ? 'Your DSM session has expired. Reload the page.' : e.message, true); });

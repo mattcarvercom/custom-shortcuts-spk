@@ -247,7 +247,7 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
     assert.equal(await host.evaluate(() => window.asked), 0, 'saving never restarts the package');
     assert.equal(await host.evaluate(() => window.pend), count, 'the DSM window is told how many changes are pending');
     await f.locator('#applyMenu').click();
-    await f.locator('#status').filter({ hasText: 'Reload DSM' }).waitFor();
+    await f.locator('#status').waitFor({ state: 'hidden' }); assert.equal(await f.locator('#status').isVisible(), false, 'no message after a successful update: the cleared notice is the confirmation');
     assert.equal(await host.evaluate(() => window.asked), 1, 'one restart for the whole batch');
     await host.evaluate(() => { window.okAnswer = false; });
     await f.locator('#applyMenu').click();

@@ -4,7 +4,6 @@
 // vanish halfway through; this code stays loaded and always finishes the start (and reopens the window).
 (function () {
     var PKG = "custom-shortcuts", busy = false;
-    window.CustomShortcutsNotice = false;   // the reopened window reads this once to say the menu was refreshed
 
     function call(method) {
         return fetch("/webapi/entry.cgi", {
@@ -44,7 +43,7 @@
         busy = true; window.CustomShortcutsBusy = true;
         return call("stop").then(function () { return start(1); }).then(function () { return backUp(Date.now() + 60000); })
             .then(function () {
-                busy = false; window.CustomShortcutsBusy = false; window.CustomShortcutsPending = 0; window.CustomShortcutsNotice = true;
+                busy = false; window.CustomShortcutsBusy = false; window.CustomShortcutsPending = 0;
                 window.CustomShortcutsHighlight(window.CustomShortcutsFresh); window.CustomShortcutsFresh = [];
                 if (reopen && SYNO.SDS.AppLaunch) { SYNO.SDS.AppLaunch("SYNO.SDS.CustomShortcuts.Application"); }   // reopen if DSM closed it
                 return true;
@@ -97,18 +96,16 @@ Ext.define("SYNO.SDS.CustomShortcuts.MainWindow", {
         // The page talks to the package's own API, which asks DSM whether the caller is an administrator. DSM's
         // sync token travels in the URL fragment (never sent to a server, removed from the address bar by the page).
         var token = _S("SynoToken") || "";
-        var applied = window.CustomShortcutsNotice === true; window.CustomShortcutsNotice = false;
         this.callParent([Ext.apply({
             width: 920, height: 740, minWidth: 560, minHeight: 380,
             layout: "fit",
             items: [{
                 xtype: "box",
-                autoEl: {tag: "iframe", src: "/custom-shortcuts/#t=" + encodeURIComponent(token) + (applied ? "&n=applied" : ""), frameborder: "0",
+                autoEl: {tag: "iframe", src: "/custom-shortcuts/#t=" + encodeURIComponent(token), frameborder: "0",
                          style: "width:100%;height:100%;border:0"}
             }]
         }, cfg)]);
 
-        // leaving with saved changes the menu does not show yet: offer to update it first
         // leaving with changes the menu does not show yet only asks "close anyway?": OK closes, Cancel stays. Updating the
         // menu is the Update menu button's job. A restart that Update menu started closes this window itself, without asking.
         this.on("beforeclose", function () {

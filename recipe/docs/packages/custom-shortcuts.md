@@ -48,7 +48,7 @@ The package makes outbound requests only when you ask, to addresses you typed or
 
 ## Troubleshooting
 
-- **Shortcuts are missing from the menu:** the package must be running (a stopped package hides its menu entries). Start it in Package Center, then reload the DSM page.
+- **Shortcuts are missing from the menu:** the package must be running (a stopped package hides its menu entries). Start it in Package Center, then check the menu.
 - **"Only DSM administrators can manage shortcuts":** sign in with an administrator account.
 - **"Node.js v22 required" in the log:** install or update the Node.js v22 package from Package Center.
 
