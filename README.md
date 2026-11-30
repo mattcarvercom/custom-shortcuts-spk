@@ -23,6 +23,8 @@ DSM 7.2 or later and Synology's **Node.js v22** package (22.13 or newer), instal
 
 Download the `.spk` from [Releases](https://github.com/mattcarvercom/custom-shortcuts-spk/releases), then Package Center > Manual Install. The package must be **running**: a stopped package hides its menu entries.
 
+**If you use an Access Control Profile for DSM:** open Control Panel > Login Portal > Applications, select **Custom Shortcuts**, click Edit, and under *Access Control Profile* choose the same profile you use for DSM. A new application has none, so DSM answers `/custom-shortcuts/` with "Sorry, the page you are looking for is not found" until you set it. Without an Access Control Profile there is nothing to do. A package cannot set this for you on install: DSM keeps it as an administrator's choice.
+
 ## How it works
 
 - `recipe/spk/custom-shortcuts/src/server.js` is a dependency-free Node service (built-in `node:sqlite`). It stores the shortcuts in a SQLite database and, on every change, writes DSM's app config (`app/config`, one `url` entry per shortcut) and the icon files. DSM reads that config on the next page load.

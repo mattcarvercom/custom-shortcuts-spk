@@ -48,6 +48,7 @@ The package makes outbound requests only when you ask, to addresses you typed or
 
 ## Troubleshooting
 
+- **"Sorry, the page you are looking for is not found" when opening Custom Shortcuts:** if you use an Access Control Profile for DSM, open Control Panel > Login Portal > Applications, select Custom Shortcuts, click Edit and choose the same profile under *Access Control Profile*. A newly installed application has none. Without a profile this is not the cause.
 - **Shortcuts are missing from the menu:** the package must be running (a stopped package hides its menu entries). Start it in Package Center, then check the menu.
 - **"Only DSM administrators can manage shortcuts":** sign in with an administrator account.
 - **"Node.js v22 required" in the log:** install or update the Node.js v22 package from Package Center.
