@@ -74,6 +74,9 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   // the tile letter: one visible character, or empty for the title's first letter
   await p.fill('#fUrl', 'https://ok.example/'); await p.fill('#fTitle', 'Bad'); await p.fill('#fLetter', 'ab');
   assert.match(await p.locator('#eLetter').innerText(), /single character/); assert.equal(await p.isDisabled('#save'), true);
+  await p.fill('#fLetter', ''); assert.equal(await p.inputValue('#fLetter'), 'B', 'an empty letter box follows the title again');
+  await p.fill('#fTitle', 'Zed'); assert.equal(await p.inputValue('#fLetter'), 'Z', 'the box shows the letter the tile will use');
+  await p.fill('#fLetter', 'ab');
   await p.fill('#fLetter', 'Q'); assert.equal(await p.locator('#eLetter').isVisible(), false); assert.equal(await p.isDisabled('#save'), false);
   await p.fill('#fLetter', '<'); assert.match(await p.locator('#eLetter').innerText(), /visible/); await p.fill('#fLetter', '');
   await p.click('#cancel');
@@ -184,6 +187,15 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   assert.ok(Object.values(cfg()['.url']).some(v => v.title === 'Photos' && v.url === 'https://photos.lan.test/'));
   for (const t of ['Photos', 'Fetched App']) { await p.locator('.item', { hasText: t }).first().locator('button[aria-label="Delete"]').click(); await p.waitForFunction((x) => ![...document.querySelectorAll('.item .name')].some(e => [...e.childNodes].find(n => n.nodeType === 3).textContent.includes(x)), t); }
   PROXY.length = 0;
+  // delete all: from Settings, only after a confirmation
+  await p.evaluate(() => { window.__confirm = window.confirm; window.confirm = () => false; }); await p.click('#settings'); await p.click('#deleteAll'); await p.evaluate(() => { window.confirm = window.__confirm; });
+  await p.evaluate(() => document.getElementById('settingsDlg').close());
+  assert.ok(await p.locator('.item').count() > 0, 'cancelling the confirmation deletes nothing');
+  const had = await p.locator('.item').count();
+  await p.click('#settings'); await p.click('#deleteAll');
+  await p.waitForSelector('#empty:not([hidden])'); assert.equal(cfg()['.url'], undefined); assert.ok(had > 0);
+  // put something back so the window checks below still have shortcuts to work with
+  for (const n of ['Again', 'Again two']) { await p.click('#add'); await p.fill('#fTitle', n); await p.fill('#fUrl', 'https://' + n.replace(' ', '') + '.example/'); await p.click('#save'); await p.waitForFunction((k) => [...document.querySelectorAll('.item .name')].some(e => e.textContent.startsWith(k)), n); }
   // --- inside the DSM window: changes only raise a notice; Update menu asks the desktop code to restart the package once
   {
     const ctx = await browser.newContext(); await ctx.addCookies([{ name: 'id', value: 'adm', url: URL }]);

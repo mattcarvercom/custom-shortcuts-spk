@@ -213,7 +213,7 @@
   $('fetchDismiss').onclick = function () { $('fetchBox').hidden = true; suggestion = null; };
   $('fetchApply').onclick = function () {
     if (!suggestion) return;
-    if ($('useTitle').checked && suggestion.title) { $('fTitle').value = suggestion.title; $('fTitle').dataset.touched = '1'; }
+    if ($('useTitle').checked && suggestion.title) { $('fTitle').value = suggestion.title; $('fTitle').dataset.touched = '1'; syncLetter(); }
     if ($('useComment').checked && suggestion.comment) { $('fComment').value = suggestion.comment; }
     if ($('useIcon').checked && suggestion.icon) { setIcons(suggestion.icon.master, suggestion.icon.size); }
     $('fetchBox').hidden = true; suggestion = null; fetchMessage(''); validateForm(false);
@@ -233,6 +233,13 @@
     return api('GET', 'settings').then(function (s) { state.settings = s; Object.keys(SETTING_BOXES).forEach(function (k) { $(SETTING_BOXES[k]).checked = !!s[k]; }); });
   }
   $('settings').onclick = function () { $('settingsDlg').showModal(); };
+  $('deleteAll').onclick = function () {
+    var n = state.items.length;
+    if (!n) { say('There are no shortcuts to delete.'); return; }
+    if (!window.confirm('Delete all ' + n + (n === 1 ? ' shortcut' : ' shortcuts') + ' and their icons? This cannot be undone.\n\nUse Export first if you want a copy.')) return;
+    $('settingsDlg').close();
+    api('DELETE', 'shortcuts').then(function (r) { return afterChange('Deleted ' + plural(r.deleted, 'shortcut', 'shortcuts') + '.'); }).catch(function (e) { say(e.message, true); });
+  };
   Object.keys(SETTING_BOXES).forEach(function (k) {
     $(SETTING_BOXES[k]).onchange = function () {
       var body = {}; body[k] = this.checked;
@@ -279,6 +286,12 @@
       : 'Square images work best. They are resized in your browser.';
   }
   // the tile shows the chosen character, or the first letter of the title when none is chosen
+  // the letter box shows what the tile will use: it follows the title's first letter until the person types their own
+  function syncLetter() {
+    var box = $('fLetter'); if (box.dataset.manual === '1') return;
+    var t = $('fTitle').value.trim(); box.value = t ? Array.from(t)[0] : '';
+    checkField(FIELDS[3], false);
+  }
   function tileLetter() { var l = $('fLetter').value.trim(); if (l && !Rules.letter(l)) return l; var t = $('fTitle').value.trim(); return t ? Array.from(t)[0] : '?'; }
   function useImageSource(src, onFail) {
     var img = new Image();
@@ -335,6 +348,8 @@
     $('save').disabled = !ok; checkDuplicate();
     return ok;
   }
+  $('fTitle').addEventListener('input', syncLetter);
+  $('fLetter').addEventListener('input', function () { if (this.value.trim()) this.dataset.manual = '1'; else { delete this.dataset.manual; syncLetter(); } });
   FIELDS.forEach(function (f) {
     $(f[0]).addEventListener('input', function () { formError(''); validateForm(false); });
     $(f[0]).addEventListener('blur', function () { $(f[0]).dataset.touched = '1'; validateForm(false); });
@@ -345,12 +360,12 @@
   }
   function openEditor(it, from) {
     state.editing = it || null; state.icons = null; state.iconTouched = false; formError(''); $('fetchBox').hidden = true; fetchMessage(''); suggestion = null;
-    FIELDS.forEach(function (f) { delete $(f[0]).dataset.touched; }); $('fLetter').value = '';
+    FIELDS.forEach(function (f) { delete $(f[0]).dataset.touched; }); delete $('fLetter').dataset.manual;
     var src = it || from;
     $('editorTitle').textContent = it ? 'Edit shortcut' : from ? 'Clone shortcut' : 'Add shortcut';
     $('fTitle').value = it ? it.title : from ? from.title + ' copy' : ''; $('fComment').value = src ? src.comment : ''; $('fUrl').value = src ? src.url : '';
     $('fAudience').value = src ? src.audience : 'admins';
-    paintPreview(src && src.icon);
+    syncLetter(); paintPreview(src && src.icon);
     $('iconNote').textContent = it ? 'Leave the icon as it is, or choose a new one.' : from ? 'The icon is copied. Choose another if you like.' : 'Square images work best. They are resized in your browser. Without a choice, a letter tile is used.';
     $('editor').showModal(); validateForm(false);
     if (from) { $('fUrl').focus(); $('fUrl').select(); } else { $('fTitle').focus(); }

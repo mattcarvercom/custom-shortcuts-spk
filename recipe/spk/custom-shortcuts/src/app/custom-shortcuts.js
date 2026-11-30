@@ -110,20 +110,13 @@ Ext.define("SYNO.SDS.CustomShortcuts.MainWindow", {
 
         // leaving with saved changes the menu does not show yet: offer to update it first
         this.on("beforeclose", function () {
-            var n = window.CustomShortcutsPending || 0, win = this;
+            var n = window.CustomShortcutsPending || 0;
             if (!n || this.csLeaving) { return true; }
-            Ext.MessageBox.show({
-                title: "Custom Shortcuts",
-                msg: n + (n === 1 ? " change is" : " changes are") + " saved but not in the DSM menu yet. Update the menu now? DSM closes this window while it updates.",
-                buttons: Ext.MessageBox.YESNOCANCEL,
-                icon: Ext.MessageBox.QUESTION,
-                fn: function (btn) {
-                    if (btn === "cancel") { return; }
-                    win.csLeaving = true;
-                    if (btn === "yes") { window.CustomShortcutsRestart(false); } else { win.close(); }
-                }
-            });
-            return false;
+            this.csLeaving = true;
+            // a plain browser confirm: it cannot fail to draw, unlike a dialog opened while this window is closing
+            var update = window.confirm(n + (n === 1 ? " change is" : " changes are") + " not in the DSM menu yet.\n\nOK updates the menu now (DSM closes this window for a few seconds).\nCancel closes the window and leaves the menu as it is; the changes stay saved.");
+            if (update) { window.CustomShortcutsRestart(false); return false; }
+            return true;
         }, this);
     }
 });

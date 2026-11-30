@@ -23,7 +23,10 @@
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
 </svg>
 <header>
-  <h1>Custom Shortcuts</h1>
+  <div class="brand">
+    <h1>Custom Shortcuts</h1>
+    <p id="hint" class="sub">Each shortcut appears in the DSM main menu for the people you choose: administrators only, or everyone. Drag one from the main menu to the desktop to pin it there.</p>
+  </div>
   <div class="actions">
     <button id="add" class="primary" disabled><svg class="ic" aria-hidden="true"><use href="#i-add"/></svg>Add shortcut</button>
     <span class="menuwrap">
@@ -37,7 +40,6 @@
     <input id="importFile" type="file" accept="application/json,.json" hidden>
   </div>
 </header>
-<p id="hint" class="hint intro">Each shortcut appears in the DSM main menu for the people you choose: administrators only, or everyone. Drag one from the main menu to the desktop to pin it there.</p>
 <div class="toolbar">
   <label class="inline selall" title="Select or clear every shortcut shown"><input type="checkbox" id="selAll" disabled aria-label="Select all shortcuts"></label>
   <span id="selCount" class="selcount" aria-live="polite"></span>
@@ -92,7 +94,7 @@
           <input id="iconFile" type="file" accept="image/*" hidden>
           <span id="pasteZone" class="paste" tabindex="0" role="button" aria-label="Paste or drop an image here" title="Click here, then press Ctrl+V (or Cmd+V) to paste an image from the clipboard. You can also drop an image file here.">Paste or drop image</span>
           <span class="or">or a letter tile:</span>
-          <input id="fLetter" class="letter" maxlength="2" autocomplete="off" aria-describedby="eLetter" aria-label="Letter on the tile" title="The character on the tile. Leave empty to use the first letter of the title." placeholder="A"><input id="fColor" type="color" value="#3b6fd4" aria-label="Tile color">
+          <input id="fLetter" class="letter" maxlength="2" autocomplete="off" aria-describedby="eLetter" aria-label="Letter on the tile" title="The character on the tile. Leave empty to use the first letter of the title." placeholder="?"><input id="fColor" type="color" value="#3b6fd4" aria-label="Tile color">
           <button type="button" id="tile">Use letter tile</button>
         </div>
       </div>
@@ -113,6 +115,10 @@
     <label class="switch"><input type="checkbox" role="switch" id="sEnabled"><span class="track" aria-hidden="true"></span><span class="swtext">Show custom shortcuts in the DSM menu<small>Turn off to take every shortcut out of the menu at once. Nothing is deleted, and each shortcut keeps its own shown or hidden setting.</small></span></label>
     <label class="switch"><input type="checkbox" role="switch" id="sMark"><span class="track" aria-hidden="true"></span><span class="swtext">Mark custom shortcuts with an asterisk<small>Adds * to each title in the menu, so you can tell your shortcuts from DSM's own apps. The saved titles do not change.</small></span></label>
     <p class="hint small">Changes to what is in the menu reach it when you press Update menu.</p>
+    <div class="dangerzone">
+      <div><b>Delete all shortcuts</b><small>Removes every shortcut and its icons. Export first if you want a copy. This cannot be undone.</small></div>
+      <button id="deleteAll" type="button" class="danger">Delete all…</button>
+    </div>
     <div class="buttons"><button id="settingsClose" type="submit" class="primary">Close</button></div>
   </form>
 </dialog>

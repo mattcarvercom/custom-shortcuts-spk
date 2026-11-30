@@ -141,3 +141,12 @@ input[type=text], input[type=search], input[type=url], input:not([type]) { curso
 .inrow { display:flex; gap:6px; align-items:stretch; } .inrow input { flex:1; min-width:0; } .inrow .iconbtn { flex:none; }
 input.letter { width:44px; text-align:center; padding:7px 4px; }
 #fetchMsg { margin:-4px 0 0; }
+
+.dangerzone { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:10px 12px; border:1px solid var(--danger); border-radius:8px; }
+.dangerzone small { display:block; color:var(--muted); font-size:12px; }
+.dangerzone button { color:var(--danger); border-color:var(--danger); flex:none; }
+.dangerzone button:hover:not(:disabled) { background:var(--danger); color:#fff; }
+
+.brand { min-width:0; flex:1 1 320px; } .brand h1 { line-height:1.2; }
+.sub { margin:2px 0 0; color:var(--muted); font-size:12px; max-width:560px; }
+header { align-items:flex-start; } .actions { margin-top:2px; }

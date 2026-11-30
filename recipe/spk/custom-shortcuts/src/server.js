@@ -121,7 +121,14 @@ function createApp(opts) {
       sigs.set(r.id, crypto.createHash('sha1').update(JSON.stringify([shown, r.url, r.audience, icon])).update(Buffer.concat([...have.values()].map(b => Buffer.from(b)))).digest('hex'));
       urls[PREFIX + r.id] = { title: shown, desc: shown, type: 'url', url: r.url, icon, allUsers: true, grantPrivilege: 'all', advanceGrantPrivilege: true };
     }
-    for (const f of fs.readdirSync(imagesDir)) if (/^s\d+_\d+\.png$/.test(f) && !wanted.has(f)) fs.rmSync(path.join(imagesDir, f), { force: true });
+    // DSM keeps showing the menu it loaded when the package started until the next restart, and that menu points at the
+    // icon files of every shortcut it had then: those stay, even for one that was hidden or deleted since. The next
+    // start no longer has them in its baseline and tidies them away.
+    const inDsm = baseline || new Map();
+    for (const f of fs.readdirSync(imagesDir)) {
+      const m = /^s(\d+)_\d+\.png$/.exec(f);
+      if (m && !wanted.has(f) && !inDsm.has(Number(m[1]))) fs.rmSync(path.join(imagesDir, f), { force: true });
+    }
     const cfg = Object.keys(urls).length ? { ...base, '.url': urls } : base;
     writeAtomic(path.join(opts.uiDir, 'config'), JSON.stringify(cfg, null, 2) + '\n');
     current = sigs; if (!baseline) baseline = new Map(sigs);
@@ -349,6 +356,11 @@ function createApp(opts) {
     }
     if (!sess.isAdmin) throw new HttpError(403, 'DSM administrator required');
 
+    if (p === '/api/shortcuts' && req.method === 'DELETE') {   // every shortcut; the page asks for confirmation first
+      const gone = q.list.all().map(r => r.id);
+      tx(() => q.delAll.run()); regenerate(); await applyPrivileges(sess, [], gone);
+      return json(res, 200, { deleted: gone.length });
+    }
     if (p === '/api/shortcuts' && req.method === 'GET') return json(res, 200, q.list.all().map(view));
     if (p === '/api/shortcuts' && req.method === 'POST') {
       const sc = parseShortcut(await readBody(req));

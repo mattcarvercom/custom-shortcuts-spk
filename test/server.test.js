@@ -71,7 +71,7 @@ async function setup(t, extra = {}) {
   });
   const config = () => JSON.parse(fs.readFileSync(path.join(ui, 'config'), 'utf8'));
   const images = () => fs.existsSync(path.join(ui, 'images')) ? fs.readdirSync(path.join(ui, 'images')).sort() : [];
-  return { call, config, images, ui, dsm: dsmState, app };
+  return { call, config, images, ui, dir, dsmUrl: `http://127.0.0.1:${dsm.address().port}`, dsm: dsmState, app };
 }
 
 test('serves the page publicly with a strict CSP; everything under /api needs DSM', async (t) => {
@@ -606,4 +606,45 @@ test('entries that are new in the menu are reported once for the highlight; read
   const imp = await call('POST', '/api/import', { body: { format: 'custom-shortcuts', schemaVersion: 2, shortcuts: [{ title: 'C', url: 'https://c.example/' }, { title: 'D', url: 'https://d.example/', hidden: true }] } });
   assert.deepEqual(imp.json.new, ['C', 'D']);
   assert.equal((await call('GET', '/api/menu')).json.fresh.length, 3, 'imported visible ones count, hidden ones do not');
+});
+
+test('delete all removes every shortcut, its icons and its privilege rules; administrators only', async (t) => {
+  const { call, dsm, images, config } = await setup(t);
+  const a = await add(call, 'A', 'https://a.example/', { icons: icons() }), b = await add(call, 'B', 'https://b.example/', { audience: 'everyone' });
+  assert.ok(dsm.rules.size >= 2);
+  assert.equal((await call('DELETE', '/api/shortcuts', { as: 'usr' })).status, 403);
+  assert.equal((await call('GET', '/api/shortcuts')).json.length, 2, 'a non-administrator changed nothing');
+  const r = await call('DELETE', '/api/shortcuts'); assert.deepEqual(r.json, { deleted: 2 });
+  assert.deepEqual((await call('GET', '/api/shortcuts')).json, []);
+  assert.equal(dsm.rules.size, 0, 'the rules for both shortcuts are gone');
+  assert.equal(config()['.url'], undefined);
+  assert.deepEqual(images().filter(f => /^s\d+_/.test(f)), []);
+  void a; void b;
+});
+
+test('icon files of shortcuts DSM already has stay until the next start, even after hiding or deleting; a restart tidies them', async (t) => {
+  const { call, ui, dir, dsmUrl } = await setup(t);
+  const id = await add(call, 'Keep', 'https://k.example/', { icons: icons() });
+  const mine = () => fs.readdirSync(path.join(ui, 'images')).filter(f => f.startsWith(`s${id}_`)).length;
+  assert.equal(mine(), ICON_SIZES.length);
+  // a "restart" is a new process over the same data: its first regeneration is the menu DSM loads
+  let n = 0;
+  async function restart() {
+    const socket = path.join(dir, `r${++n}.sock`);
+    const app = createApp({ base: '/custom-shortcuts', db: path.join(dir, 'db.sqlite'), uiDir: ui, baseConfig: path.join(dir, 'base.json'), web: path.join(SRC, 'web'), socket, dsmUrl });
+    app.regenerate(); await new Promise(r => app.server.listen(socket, r)); t.after(() => app.close());
+    return (method, p, body) => new Promise((resolve, reject) => {
+      const data = body ? JSON.stringify(body) : null;
+      const req = http.request({ socketPath: socket, path: '/custom-shortcuts' + p, method, headers: { Cookie: 'id=adm', 'X-SYNO-TOKEN': SESSIONS.adm.token, ...(data ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {}) } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+      req.on('error', reject); req.end(data);
+    });
+  }
+  const second = await restart();
+  assert.equal(mine(), ICON_SIZES.length, 'still shown after the restart');
+  assert.equal(await second('PATCH', `/api/shortcuts/${id}`, { hidden: true }), 200);
+  assert.equal(mine(), ICON_SIZES.length, 'hidden since: DSM still shows it, so its icons must stay');
+  assert.equal(await second('DELETE', `/api/shortcuts/${id}`), 200);
+  assert.equal(mine(), ICON_SIZES.length, 'deleted since: same');
+  await restart();
+  assert.equal(mine(), 0, 'after the next start DSM no longer has it, so the files are tidied away');
 });
