@@ -66,7 +66,7 @@
     return load().then(refreshPending).then(function () { say(done); });
   }
 
-  var CONTROLS = ['add', 'export', 'import', 'settings', 'filter', 'selAll'];
+  var CONTROLS = ['add', 'import', 'settings', 'filter', 'selAll'];
   function enable(on) { CONTROLS.forEach(function (id) { $(id).disabled = !on; }); $('applyMenu').disabled = !on; }
 
   // ---- the list -------------------------------------------------------------------------------------------------------
@@ -402,7 +402,6 @@
       download(data, name);
     }).catch(function (e) { say(e.message, true); });
   }
-  $('export').onclick = function () { exportIds(null, false); };
   $('selExport').onclick = function () { exportIds(selectedIds(), $('selNoHost').checked); };
 
   // ---- import: choose a file, choose what to do with shortcuts that exist, see the result, then apply -------------

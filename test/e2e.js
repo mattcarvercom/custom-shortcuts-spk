@@ -76,7 +76,7 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   await p.fill('#filter', 'zzz'); assert.equal(await p.locator('#nomatch').isVisible(), true);
   await p.fill('#filter', 'GITEA'); assert.equal(await p.locator('.item').count(), 1); await p.fill('#filter', '');
   // export, delete, import back
-  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#export')]);
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.item button[aria-label^="Export"]')]);
   const exported = path.join(dir, 'export.json'); await dl.saveAs(exported);
   assert.equal(JSON.parse(fs.readFileSync(exported)).shortcuts.length, 1);
   await p.click('.item button[aria-label="Delete"]'); await p.waitForSelector('#empty:not([hidden])');
