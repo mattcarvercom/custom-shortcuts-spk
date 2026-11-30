@@ -589,43 +589,23 @@ test('reverse proxy rules are read through DSM as the administrator; failures sa
   dsm.failProxy = true; assert.equal((await call('GET', '/api/proxy')).status, 502);
 });
 
-// ---- privilege rules kept in step by the package scripts (rules.js, run as root by start and uninstall) --------------
-const Priv = require('../recipe/spk/custom-shortcuts/src/rules.js');
-function fakeSynowebapi(initial) {
-  const rules = new Set(initial), calls = [];
-  const run = async (args) => {
-    const p = Object.fromEntries(args.map(a => { const i = a.indexOf('='); return [a.slice(0, i), a.slice(i + 1)]; }));
-    calls.push(p.method);
-    const log = '2026-11-29T00:00:00 some log line\n';
-    if (p.method === 'get') { const pre = `${p.entity_type}/${p.entity_name}/`; return log + JSON.stringify({ success: true, data: { rules: [...rules].filter(k => k.startsWith(pre)).map(k => ({ app_id: k.slice(pre.length), allow_ip: ['0.0.0.0'] })).concat([{ app_id: 'SYNO.SDS.Other.App', allow_ip: ['0.0.0.0'] }]) } }); }
-    for (const r of JSON.parse(p.rules)) { const k = `${r.entity_type}/${r.entity_name}/${r.app_id}`; if (p.method === 'set') rules.add(k); else rules.delete(k); }
-    return log + JSON.stringify({ success: true });
-  };
-  return { run, rules, calls };
-}
-
-test('the server writes who may see each shown shortcut for the start script; hidden ones are left out', async (t) => {
-  const { call, ui } = await setup(t);
-  const a = await add(call, 'A', 'https://a.example/'), b = await add(call, 'B', 'https://b.example/', { audience: 'everyone' }), c = await add(call, 'C', 'https://c.example/');
-  await call('PATCH', `/api/shortcuts/${c}`, { body: { hidden: true } });
-  const file = path.join(path.dirname(path.join(ui, 'x')), '..', 'db.sqlite');   // db sits in the temp dir beside the ui dir
-  const rules = JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'rules.json'), 'utf8'));
-  assert.deepEqual(rules, { [a]: 'admins', [b]: 'everyone' });
-});
-
-test('rules.js sync sends only the differences and clear removes only this package\'s rules', async (t) => {
-  const P = Priv.PREFIX;
-  const fx = fakeSynowebapi([`group/administrators/${P}1`, `everyone/everyone/${P}2`, `group/administrators/${P}9`, 'group/administrators/SYNO.SDS.Mine']);
-  // 1 stays, 2 moves from everyone to admins, 3 is new for everyone, 9 is gone; someone else's rule is untouched
-  const r = await Priv.sync(fx.run, { 1: 'admins', 2: 'admins', 3: 'everyone' });
-  assert.deepEqual(r, { set: 2, deleted: 2 });
-  assert.deepEqual([...fx.rules].sort(), [`everyone/everyone/${P}3`, `group/administrators/${P}1`, `group/administrators/${P}2`, 'group/administrators/SYNO.SDS.Mine'].sort());
-  const again = fakeSynowebapi([...fx.rules]); assert.deepEqual(await Priv.sync(again.run, { 1: 'admins', 2: 'admins', 3: 'everyone' }), { set: 0, deleted: 0 });
-  assert.ok(!again.calls.includes('set') && !again.calls.includes('delete'), 'nothing to change = DSM is not called, so Log Center stays quiet');
-  assert.deepEqual(await Priv.clear(fx.run), { set: 0, deleted: 3 });
-  assert.deepEqual([...fx.rules], ['group/administrators/SYNO.SDS.Mine']);
-  await assert.rejects(() => Priv.sync(async () => 'no json here', {}), /unreadable answer/);
-  await assert.rejects(() => Priv.sync(async () => '{"success":false,"error":{"code":119}}', {}), /refused/);
+// ---- privilege rules are lined up with the saved shortcuts when an administrator first opens the page --------------
+test('the first administrator request after a start restores missing rules and removes rules of shortcuts that are gone, once', async (t) => {
+  const { call, dsm, app } = await setup(t);
+  const a = await add(call, 'A', 'https://a.example/'), b = await add(call, 'B', 'https://b.example/', { audience: 'everyone' });
+  // as after a reinstall that kept the data and an erase in between: our rules are gone, and rules of ids that no longer exist remain
+  dsm.rules.clear();
+  const P = 'SYNO.SDS.CustomShortcuts.S';
+  dsm.rules.add(`group/administrators/${P}99`); dsm.rules.add(`everyone/everyone/${P}98`); dsm.rules.add('group/administrators/SYNO.SDS.Mine');
+  const gets = () => dsm.calls.filter(c => c.api === 'SYNO.Core.AppPriv.Rule').length;
+  const g0 = gets();
+  assert.equal((await call('GET', '/api/me', { as: 'usr' })).status, 200);
+  assert.equal(gets(), g0, 'a non-administrator does not trigger it');
+  assert.equal((await call('GET', '/api/me')).status, 200);
+  assert.deepEqual([...dsm.rules].sort(), [`everyone/everyone/${P}${b}`, `group/administrators/${P}${a}`, 'group/administrators/SYNO.SDS.Mine'].sort());
+  const n = gets(); await call('GET', '/api/me');
+  assert.equal(gets(), n, 'only once per start');
+  void app;
 });
 
 // ---- the published JSON Schema must describe what the package really writes and reads ---------------------------------

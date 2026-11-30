@@ -56,6 +56,6 @@ custom_shortcuts_extra_install:
 	install -m 644 src/app/custom-shortcuts.js $(STAGING_DIR)/app/custom-shortcuts.js
 	install -m 644 src/app/texts/enu/strings $(STAGING_DIR)/app/texts/enu/strings
 	install -m 755 -d $(STAGING_DIR)/share/custom-shortcuts/web
-	install -m 644 src/server.js src/net.js src/rules.js $(STAGING_DIR)/share/custom-shortcuts/
+	install -m 644 src/server.js src/net.js $(STAGING_DIR)/share/custom-shortcuts/
 	install -m 644 src/app/config $(STAGING_DIR)/share/custom-shortcuts/base-config.json
 	install -m 644 src/web/index.html src/web/app.js src/web/validate.js src/web/style.css $(STAGING_DIR)/share/custom-shortcuts/web/

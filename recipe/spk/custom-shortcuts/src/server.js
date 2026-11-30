@@ -124,11 +124,6 @@ function createApp(opts) {
     for (const f of fs.readdirSync(imagesDir)) if (/^s\d+_\d+\.png$/.test(f) && !wanted.has(f)) fs.rmSync(path.join(imagesDir, f), { force: true });
     const cfg = Object.keys(urls).length ? { ...base, '.url': urls } : base;
     writeAtomic(path.join(opts.uiDir, 'config'), JSON.stringify(cfg, null, 2) + '\n');
-    // who may see each shown shortcut, for the package's start script (rules.js), which restores DSM's privilege rules
-    // after a reinstall that kept the data; it runs as root and must not open the database itself
-    const rules = {};
-    for (const r of q.list.all()) if (urls[PREFIX + r.id]) rules[r.id] = r.audience;
-    writeAtomic(path.join(path.dirname(opts.db), 'rules.json'), JSON.stringify(rules) + '\n');
   }
 
   // ---- validation -------------------------------------------------------------------------------------------
@@ -337,6 +332,21 @@ function createApp(opts) {
     await ruleCall(creds, 'delete', del);
     await ruleCall(creds, 'set', set);
   }
+  // DSM 7 gives packages no root access, so nothing can fix the rules while the package is installed, stopped or removed.
+  // The first time an administrator opens the page after each start, line the rules up with the saved shortcuts: put back
+  // missing ones (a reinstall that kept the data) and remove ones whose shortcut no longer exists (an uninstall that
+  // erased it, or a delete made while the package was not running).
+  let reconciled = false;
+  async function reconcileRules(creds) {
+    const rows = q.list.all(), known = new Set(rows.map(r => r.id)), stale = new Set();
+    for (const e of Object.values(ENTITY)) {
+      for (const app of await currentRules(creds, e)) {
+        const m = /^SYNO\.SDS\.CustomShortcuts\.S(\d+)$/.exec(app);
+        if (m && !known.has(Number(m[1]))) stale.add(Number(m[1]));
+      }
+    }
+    await applyPrivileges(creds, rows.map(r => ({ id: r.id, audience: r.audience })), [...stale]);
+  }
   const grantsFor = (ids) => ids.map(id => ({ id, audience: q.one.get(id).audience }));
 
   // ---- HTTP -------------------------------------------------------------------------------------------------
@@ -374,7 +384,10 @@ function createApp(opts) {
     }
     const sess = await session(req);
     if (!sess) throw new HttpError(401, 'not signed in to DSM');
-    if (p === '/api/me' && req.method === 'GET') return json(res, 200, { user: sess.user, isAdmin: sess.isAdmin });
+    if (p === '/api/me' && req.method === 'GET') {
+      if (sess.isAdmin && !reconciled) { reconciled = true; try { await reconcileRules(sess); } catch { reconciled = false; } }
+      return json(res, 200, { user: sess.user, isAdmin: sess.isAdmin });
+    }
     if (p === '/api/status' && req.method === 'GET') {   // any signed-in user: which of the shortcuts they can see are not answering
       const st = settings();
       if (!st.monitor) return json(res, 200, { monitor: false, down: [] });
