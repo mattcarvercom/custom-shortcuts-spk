@@ -35,5 +35,14 @@
     if (u.username || u.password) return 'Do not put a user name or password in the address: it would be visible to everyone who can see the shortcut';
     return '';
   }
-  return { LIMITS: LIMITS, title: title, comment: comment, url: url };
+  // Two addresses that open the same page compare equal: host case, a default port, a trailing slash and the #fragment
+  // are ignored. Used to spot duplicates and to match entries when importing.
+  function urlKey(value) {
+    try {
+      var u = new URL(String(value).trim());
+      var path = u.pathname.replace(/\/+$/, '');
+      return u.protocol + '//' + u.hostname.toLowerCase() + (u.port ? ':' + u.port : '') + path + u.search;
+    } catch (e) { return String(value).trim().toLowerCase(); }
+  }
+  return { LIMITS: LIMITS, title: title, comment: comment, url: url, urlKey: urlKey };
 });

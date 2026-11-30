@@ -38,20 +38,31 @@
         return false;
     }
 
-    window.addEventListener("message", function (ev) {
-        if (ev.origin !== window.location.origin || !ev.data || ev.data.type !== PKG + ":apply" || !fromOurPage(ev.source)) { return; }
-        var source = ev.source, reply = function (ok) { try { source.postMessage({type: PKG + ":applied", ok: ok}, window.location.origin); } catch (e) { /* page is gone */ } };
-        if (busy) { reply(true); return; }   // a restart is already under way and picks up everything saved so far
+    // stop, start, wait until the package answers again; reopen the window afterwards when asked to
+    function restartPackage(reopen) {
+        if (busy) { return Promise.resolve(true); }   // a restart is already under way and picks up everything saved so far
         busy = true;
-        call("stop").then(function () { return start(1); }).then(function () { return backUp(Date.now() + 60000); })
+        return call("stop").then(function () { return start(1); }).then(function () { return backUp(Date.now() + 60000); })
             .then(function () {
-                busy = false; window.CustomShortcutsNotice = true; reply(true);
-                if (SYNO.SDS.AppLaunch) { SYNO.SDS.AppLaunch("SYNO.SDS.CustomShortcuts.Application"); }   // reopen if DSM closed it
+                busy = false; window.CustomShortcutsPending = 0; window.CustomShortcutsNotice = true;
+                if (reopen && SYNO.SDS.AppLaunch) { SYNO.SDS.AppLaunch("SYNO.SDS.CustomShortcuts.Application"); }   // reopen if DSM closed it
+                return true;
             })
             .catch(function () {
-                busy = false; reply(false);
+                busy = false;
                 Ext.MessageBox.alert("Custom Shortcuts", "The package could not be restarted automatically. Start Custom Shortcuts in Package Center, then reload this page.");
+                return false;
             });
+    }
+    window.CustomShortcutsRestart = restartPackage;
+    window.CustomShortcutsPending = 0;   // how many saved changes are not in the menu yet, as last reported by the page
+
+    window.addEventListener("message", function (ev) {
+        if (ev.origin !== window.location.origin || !ev.data || !fromOurPage(ev.source)) { return; }
+        if (ev.data.type === PKG + ":pending") { window.CustomShortcutsPending = Number(ev.data.pending) || 0; return; }
+        if (ev.data.type !== PKG + ":apply") { return; }
+        var source = ev.source;
+        restartPackage(true).then(function (ok) { try { source.postMessage({type: PKG + ":applied", ok: ok}, window.location.origin); } catch (e) { /* page is gone */ } });
     });
 })();
 
@@ -79,5 +90,23 @@ Ext.define("SYNO.SDS.CustomShortcuts.MainWindow", {
                          style: "width:100%;height:100%;border:0"}
             }]
         }, cfg)]);
+
+        // leaving with saved changes the menu does not show yet: offer to update it first
+        this.on("beforeclose", function () {
+            var n = window.CustomShortcutsPending || 0, win = this;
+            if (!n || this.csLeaving) { return true; }
+            Ext.MessageBox.show({
+                title: "Custom Shortcuts",
+                msg: n + (n === 1 ? " change is" : " changes are") + " saved but not in the DSM menu yet. Update the menu now? DSM closes this window while it updates.",
+                buttons: Ext.MessageBox.YESNOCANCEL,
+                icon: Ext.MessageBox.QUESTION,
+                fn: function (btn) {
+                    if (btn === "cancel") { return; }
+                    win.csLeaving = true;
+                    if (btn === "yes") { window.CustomShortcutsRestart(false); } else { win.close(); }
+                }
+            });
+            return false;
+        }, this);
     }
 });

@@ -2,11 +2,12 @@
 (function () {
   var BASE = location.pathname.replace(/[^/]*$/, '');               // /custom-shortcuts/
   var SIZES = [16, 24, 32, 48, 64, 72, 256];
-  var token = new URLSearchParams(location.hash.slice(1)).get('t') || '';
-  var notice = new URLSearchParams(location.hash.slice(1)).get('n');
+  var hash = new URLSearchParams(location.hash.slice(1));
+  var token = hash.get('t') || '';
+  var notice = hash.get('n');
   if (token) history.replaceState(null, '', location.pathname);       // keep the token out of the address bar
   var $ = function (id) { return document.getElementById(id); };
-  var state = { items: [], editing: null, icons: null, iconTouched: false };
+  var state = { items: [], editing: null, icons: null, iconTouched: false, selected: {}, pending: 0, settings: {}, importFile: null };
 
   function h(tag, props) {
     var el = document.createElement(tag);
@@ -15,6 +16,7 @@
     return el;
   }
   function say(msg, isError) { var s = $('status'); s.hidden = !msg; s.textContent = msg || ''; s.className = isError ? 'error' : ''; }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 
   function api(method, path, body) {
     var opts = { method: method, headers: { 'X-SYNO-TOKEN': token }, credentials: 'same-origin' };
@@ -27,7 +29,10 @@
     });
   }
 
-  // DSM only rebuilds its main menu when a package restarts. The DSM window around this page does that on request.
+  // ---- the DSM menu: changes are saved at once, the menu itself is rebuilt in one step ------------------------------
+  // DSM only rebuilds its main menu when a package restarts, and the restart closes this window. So saving a change
+  // never restarts anything: it just raises the "not in the menu yet" notice, and the Update menu button restarts the
+  // package once for the whole batch. The DSM window around this page does the restart.
   function applyMenu() {
     if (window.parent === window) { return Promise.resolve(true); }       // opened on its own: nothing to ask
     return new Promise(function (resolve) {
@@ -39,22 +44,37 @@
       window.parent.postMessage({ type: 'custom-shortcuts:apply' }, location.origin);
     });
   }
-  // after a stored change: refresh the list, then have DSM pick the change up for the menu
-  function afterChange(done) {
-    return load().then(function () {
-      say(done + ' Updating the DSM menu…'); enable(false);
-      return applyMenu();
-    }).then(function (ok) {
+  function showPending(n) {
+    state.pending = n;
+    $('pending').hidden = n === 0;
+    $('pendingText').textContent = plural(n, 'change is', 'changes are') + ' saved but not in the DSM menu yet.';
+    if (window.parent !== window) { try { window.parent.postMessage({ type: 'custom-shortcuts:pending', pending: n }, location.origin); } catch (e) { /* no parent */ } }
+  }
+  function refreshPending() { return api('GET', 'menu').then(function (m) { showPending(m.pending); }).catch(function () {}); }
+  $('applyMenu').onclick = function () {
+    enable(false); say('Updating the DSM menu…');
+    applyMenu().then(function (ok) {
       enable(true);
-      return load().catch(function () {}).then(function () {
-        if (ok) { say(done + ' Reload the DSM page to see it in the main menu.'); }
-        else { say(done + ' The menu could not be refreshed automatically: restart Custom Shortcuts in Package Center, then reload the DSM page.', true); }
+      return load().then(refreshPending).catch(function () {}).then(function () {
+        if (ok) { say('The menu is updated. Reload the DSM page to see it in the main menu.'); }
+        else { say('The menu could not be updated automatically: restart Custom Shortcuts in Package Center, then reload the DSM page.', true); }
       });
     });
+  };
+  // after a stored change: refresh the list and the "not in the menu yet" notice
+  function afterChange(done) {
+    return load().then(refreshPending).then(function () { say(done); });
   }
 
-  function enable(on) { ['add', 'export', 'import', 'filter'].forEach(function (id) { $(id).disabled = !on; }); }
+  var CONTROLS = ['add', 'export', 'import', 'settings', 'filter', 'showAll', 'hideAll'];
+  function enable(on) { CONTROLS.forEach(function (id) { $(id).disabled = !on; }); $('applyMenu').disabled = !on; }
 
+  // ---- the list -------------------------------------------------------------------------------------------------------
+  function selectedIds() { return state.items.filter(function (it) { return state.selected[it.id]; }).map(function (it) { return it.id; }); }
+  function renderSelection() {
+    var ids = selectedIds(); $('selbar').hidden = ids.length === 0;
+    $('selCount').textContent = plural(ids.length, 'shortcut', 'shortcuts') + ' selected';
+  }
   function render() {
     var ul = $('list'); ul.textContent = '';
     var total = state.items.length, needle = $('filter').value.trim().toLowerCase();
@@ -64,20 +84,66 @@
     $('count').textContent = total === 0 ? '' : needle ? shown.length + ' of ' + total + ' shortcuts' : total + (total === 1 ? ' shortcut' : ' shortcuts');
     shown.forEach(function (it) {
       var icon = it.icon ? h('img', { src: it.icon, alt: '' }) : h('div', { 'class': 'noicon' });
-      var edit = h('button', { type: 'button', text: 'Edit' }), del = h('button', { type: 'button', 'class': 'danger', text: 'Delete' });
+      var pick = h('input', { type: 'checkbox', 'class': 'pick', 'aria-label': 'Select ' + it.title });
+      pick.checked = !!state.selected[it.id];
+      pick.onchange = function () { if (pick.checked) state.selected[it.id] = true; else delete state.selected[it.id]; renderSelection(); };
+      var vis = h('button', { type: 'button', text: it.hidden || it.autoHidden ? 'Show' : 'Hide', title: it.hidden || it.autoHidden ? 'Put this shortcut back in the menu.' : 'Take this shortcut out of the menu without deleting it.' });
+      var edit = h('button', { type: 'button', text: 'Edit' }), clone = h('button', { type: 'button', text: 'Clone', title: 'Start a new shortcut from a copy of this one.' });
+      var exp = h('button', { type: 'button', text: 'Export', title: 'Save just this shortcut, with its icon, to a file you can share.' });
+      var del = h('button', { type: 'button', 'class': 'danger', text: 'Delete' });
+      vis.onclick = function () { setHidden([it.id], !(it.hidden || it.autoHidden)); };
       edit.onclick = function () { openEditor(it); };
+      clone.onclick = function () { openClone(it); };
+      exp.onclick = function () { exportIds([it.id], false); };
       del.onclick = function () { remove(it); };
-      ul.appendChild(h('li', { 'class': 'item' }, icon,
-        h('div', { 'class': 'text' }, h('div', { 'class': 'name' }, document.createTextNode(it.title), h('span', { 'class': 'badge', text: it.audience === 'everyone' ? 'Everyone' : 'Administrators' })),
-          h('div', { 'class': 'meta', text: (it.comment ? it.comment + ' · ' : '') + it.url })),
-        h('div', { 'class': 'btns' }, edit, del)));
+      var name = h('div', { 'class': 'name' }, document.createTextNode(it.title), h('span', { 'class': 'badge', text: it.audience === 'everyone' ? 'Everyone' : 'Administrators' }));
+      if (it.hidden) name.appendChild(h('span', { 'class': 'badge', text: 'Hidden' }));
+      if (it.autoHidden) name.appendChild(h('span', { 'class': 'badge warnb', text: 'Hidden: target not answering' }));
+      ul.appendChild(h('li', { 'class': 'item' + (it.hidden || it.autoHidden ? ' hidden' : '') }, pick, icon,
+        h('div', { 'class': 'text' }, name, h('div', { 'class': 'meta', text: (it.comment ? it.comment + ' · ' : '') + it.url })),
+        h('div', { 'class': 'btns' }, vis, edit, clone, exp, del)));
     });
     $('empty').hidden = total > 0;
     $('nomatch').hidden = total === 0 || shown.length > 0;
+    renderSelection();
   }
   function load() {
-    return api('GET', 'shortcuts').then(function (list) { state.items = list; render(); });
+    return api('GET', 'shortcuts').then(function (list) {
+      state.items = list;
+      var keep = {}; list.forEach(function (it) { if (state.selected[it.id]) keep[it.id] = true; }); state.selected = keep;   // forget deleted ones
+      render();
+    });
   }
+
+  // ---- show / hide ----------------------------------------------------------------------------------------------------
+  function setHidden(ids, hidden) {
+    var call = ids.length === 1 ? api('PATCH', 'shortcuts/' + ids[0], { hidden: hidden }) : api('POST', 'visibility', { hidden: hidden, ids: ids });
+    return call.then(function () { return afterChange(hidden ? 'Hidden from the menu.' : 'Back in the menu.'); }).catch(function (e) { say(e.message, true); });
+  }
+  $('hideAll').onclick = function () {
+    if (!state.items.length) return;
+    if (!window.confirm('Hide all ' + state.items.length + ' shortcuts from the menu? Nothing is deleted; Show all brings them back.')) return;
+    api('POST', 'visibility', { hidden: true }).then(function () { return afterChange('All shortcuts hidden.'); }).catch(function (e) { say(e.message, true); });
+  };
+  $('showAll').onclick = function () {
+    api('POST', 'visibility', { hidden: false }).then(function () { return afterChange('All shortcuts shown.'); }).catch(function (e) { say(e.message, true); });
+  };
+  $('selHide').onclick = function () { setHidden(selectedIds(), true); };
+  $('selShow').onclick = function () { setHidden(selectedIds(), false); };
+  $('selClear').onclick = function () { state.selected = {}; render(); };
+
+  // ---- settings -------------------------------------------------------------------------------------------------------
+  var SETTING_BOXES = { enabled: 'sEnabled', mark: 'sMark' };
+  function loadSettings() {
+    return api('GET', 'settings').then(function (s) { state.settings = s; Object.keys(SETTING_BOXES).forEach(function (k) { $(SETTING_BOXES[k]).checked = !!s[k]; }); });
+  }
+  $('settings').onclick = function () { $('settingsDlg').showModal(); };
+  Object.keys(SETTING_BOXES).forEach(function (k) {
+    $(SETTING_BOXES[k]).onchange = function () {
+      var body = {}; body[k] = this.checked;
+      api('PUT', 'settings', body).then(function (s) { state.settings = s; return afterChange('Setting saved.'); }).catch(function (e) { say(e.message, true); return loadSettings(); });
+    };
+  });
 
   // ---- icons: everything is drawn in the browser, the server only stores PNGs ----------------------------------
   function canvasFor(size) { var c = document.createElement('canvas'); c.width = c.height = size; return c; }
@@ -93,8 +159,9 @@
   }
   function masterFromImage(img) {
     var c = canvasFor(256), x = c.getContext('2d');
-    var r = Math.min(256 / img.naturalWidth, 256 / img.naturalHeight) || 1;
-    var w = img.naturalWidth * r, hgt = img.naturalHeight * r;
+    var iw = img.naturalWidth || img.width || 256, ih = img.naturalHeight || img.height || 256;
+    var r = Math.min(256 / iw, 256 / ih) || 1;
+    var w = iw * r, hgt = ih * r;
     x.imageSmoothingQuality = 'high';
     x.drawImage(img, (256 - w) / 2, (256 - hgt) / 2, w, hgt);
     return c;
@@ -108,26 +175,44 @@
     x.fillText((letter || '?').toUpperCase(), 128, 138);
     return c;
   }
-  function setIcons(master) {
+  function setIcons(master, sourceSize) {
     state.icons = sizedFrom(master); state.iconTouched = true;
     var p = $('preview').getContext('2d'); p.clearRect(0, 0, 64, 64); p.drawImage(master, 0, 0, 64, 64);
+    // a source smaller than the biggest menu icon is stretched: say so instead of silently making it soft
+    $('iconNote').textContent = sourceSize && sourceSize < 256
+      ? 'This image is only ' + sourceSize + ' pixels wide, so the largest menu icons will look soft. A bigger image looks better.'
+      : 'Square images work best. They are resized in your browser.';
   }
   function firstLetter() { var t = $('fTitle').value.trim(); return t ? Array.from(t)[0] : '?'; }
-
-  $('pick').onclick = function () { $('iconFile').click(); };
-  $('iconFile').onchange = function () {
-    var f = this.files[0]; this.value = '';
-    if (!f) return;
+  function useImageSource(src, onFail) {
+    var img = new Image();
+    img.onload = function () { try { setIcons(masterFromImage(img), Math.max(img.naturalWidth || 0, img.naturalHeight || 0)); } catch (e) { onFail('Could not use that image.'); } };
+    img.onerror = function () { onFail('That is not an image the browser can read.'); };
+    img.src = src;
+  }
+  function useImageBlob(file) {
+    if (!/^image\//.test(file.type)) { formError('That is not an image.'); return; }
+    if (file.size > 8 * 1024 * 1024) { formError('That image is too large (over 8 MB).'); return; }
     var fr = new FileReader();
-    fr.onload = function () {
-      var img = new Image();
-      img.onload = function () { try { setIcons(masterFromImage(img)); } catch (e) { formError('Could not use that image.'); } };
-      img.onerror = function () { formError('That file is not an image the browser can read.'); };
-      img.src = fr.result;
-    };
-    fr.readAsDataURL(f);
-  };
+    fr.onload = function () { formError(''); useImageSource(fr.result, formError); };
+    fr.readAsDataURL(file);
+  }
+  $('pick').onclick = function () { $('iconFile').click(); };
+  $('iconFile').onchange = function () { var f = this.files[0]; this.value = ''; if (f) useImageBlob(f); };
   $('tile').onclick = function () { setIcons(masterFromTile(firstLetter(), $('fColor').value)); };
+  // paste an image from the clipboard (focus the paste box and press Ctrl+V), or drop an image file on it
+  function fromClipboard(ev, strict) {
+    var items = (ev.clipboardData && ev.clipboardData.items) || [], file = null;
+    for (var i = 0; i < items.length; i++) if (items[i].kind === 'file' && /^image\//.test(items[i].type)) { file = items[i].getAsFile(); break; }
+    if (file) { ev.preventDefault(); useImageBlob(file); }
+    else if (strict) { ev.preventDefault(); formError('The clipboard has no image. Copy an image first (for example Copy Image in a browser).'); }
+  }
+  $('pasteZone').addEventListener('paste', function (ev) { fromClipboard(ev, true); });
+  $('editor').addEventListener('paste', function (ev) { if (ev.target && /^(INPUT|TEXTAREA)$/.test(ev.target.tagName)) return; fromClipboard(ev, false); });
+  ['dragenter', 'dragover'].forEach(function (n) { $('pasteZone').addEventListener(n, function (ev) { ev.preventDefault(); $('pasteZone').classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function (n) { $('pasteZone').addEventListener(n, function () { $('pasteZone').classList.remove('over'); }); });
+  $('pasteZone').addEventListener('drop', function (ev) { ev.preventDefault(); var f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0]; if (f) useImageBlob(f); });
+  $('pasteZone').addEventListener('click', function () { $('pasteZone').focus(); });
 
   // ---- editor ---------------------------------------------------------------------------------------------------
   function formError(msg) { var e = $('formError'); e.hidden = !msg; e.textContent = msg || ''; }
@@ -141,26 +226,45 @@
     box.hidden = !showIt; box.textContent = showIt ? msg : '';
     return !msg;
   }
+  // a gentle heads-up, not an error: another shortcut already opens this address
+  function checkDuplicate() {
+    var v = $('fUrl').value, w = $('wUrl'); w.hidden = true;
+    if (Rules.url(v)) return;
+    var key = Rules.urlKey(v), other = state.items.filter(function (it) { return (!state.editing || it.id !== state.editing.id) && Rules.urlKey(it.url) === key; })[0];
+    if (other) { w.textContent = 'The shortcut "' + other.title + '" already uses this address.'; w.hidden = false; }
+  }
   function validateForm(showAll) {
     var ok = true;
     FIELDS.forEach(function (f) { var touched = showAll || $(f[0]).dataset.touched === '1' || $(f[0]).value !== ''; if (!checkField(f, touched)) ok = false; });
-    $('save').disabled = !ok;
+    $('save').disabled = !ok; checkDuplicate();
     return ok;
   }
   FIELDS.forEach(function (f) {
     $(f[0]).addEventListener('input', function () { formError(''); validateForm(false); });
     $(f[0]).addEventListener('blur', function () { $(f[0]).dataset.touched = '1'; validateForm(false); });
   });
-  function openEditor(it) {
+  function paintPreview(src) {
+    var p = $('preview').getContext('2d'); p.clearRect(0, 0, 64, 64);
+    if (src) { var img = new Image(); img.onload = function () { p.drawImage(img, 0, 0, 64, 64); }; img.src = src; }
+  }
+  function openEditor(it, from) {
     state.editing = it || null; state.icons = null; state.iconTouched = false; formError('');
     FIELDS.forEach(function (f) { delete $(f[0]).dataset.touched; });
-    $('editorTitle').textContent = it ? 'Edit shortcut' : 'Add shortcut';
-    $('fTitle').value = it ? it.title : ''; $('fComment').value = it ? it.comment : ''; $('fUrl').value = it ? it.url : '';
-    $('fAudience').value = it ? it.audience : 'admins';
-    var p = $('preview').getContext('2d'); p.clearRect(0, 0, 64, 64);
-    if (it && it.icon) { var img = new Image(); img.onload = function () { p.drawImage(img, 0, 0, 64, 64); }; img.src = it.icon; }
-    $('iconNote').textContent = it ? 'Leave the icon as it is, or choose a new one.' : 'Square images work best. They are resized in your browser. Without a choice, a letter tile is used.';
-    $('editor').showModal(); validateForm(false); $('fTitle').focus();
+    var src = it || from;
+    $('editorTitle').textContent = it ? 'Edit shortcut' : from ? 'Clone shortcut' : 'Add shortcut';
+    $('fTitle').value = it ? it.title : from ? from.title + ' copy' : ''; $('fComment').value = src ? src.comment : ''; $('fUrl').value = src ? src.url : '';
+    $('fAudience').value = src ? src.audience : 'admins';
+    paintPreview(src && src.icon);
+    $('iconNote').textContent = it ? 'Leave the icon as it is, or choose a new one.' : from ? 'The icon is copied. Choose another if you like.' : 'Square images work best. They are resized in your browser. Without a choice, a letter tile is used.';
+    $('editor').showModal(); validateForm(false);
+    if (from) { $('fUrl').focus(); $('fUrl').select(); } else { $('fTitle').focus(); }
+  }
+  // a clone carries the full-size icons too, so fetch them with an export of just that shortcut
+  function openClone(it) {
+    api('GET', 'export?ids=' + it.id).then(function (f) {
+      var sc = f.shortcuts[0]; openEditor(null, it);
+      if (sc && sc.icons) { state.icons = sc.icons; state.iconTouched = true; }
+    }).catch(function (e) { say(e.message, true); });
   }
   $('add').onclick = function () { openEditor(null); };
   $('cancel').onclick = function () { $('editor').close(); };
@@ -187,20 +291,101 @@
 
   $('filter').oninput = render;
 
-  // ---- export / import --------------------------------------------------------------------------------------------
-  $('export').onclick = function () {
-    api('GET', 'export').then(function (data) {
-      var a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })), download: 'custom-shortcuts.json' });
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  // ---- export ---------------------------------------------------------------------------------------------------------
+  function download(data, name) {
+    var a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })), download: name });
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+  // withoutHost: the file keeps the path and port; whoever imports it types their own host name once
+  function templated(file) {
+    file.shortcuts.forEach(function (sc) {
+      try { var u = new URL(sc.url); sc.urlTemplate = u.protocol + '//{host}' + (u.port ? ':' + u.port : '') + u.pathname + u.search; delete sc.url; } catch (e) { /* keep the address */ }
+    });
+    return file;
+  }
+  function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'shortcut'; }
+  function exportIds(ids, withoutHost) {
+    api('GET', ids ? 'export?ids=' + ids.join(',') : 'export').then(function (data) {
+      if (withoutHost) data = templated(data);
+      var name = ids && ids.length === 1 ? 'shortcut-' + slug(data.shortcuts[0] ? data.shortcuts[0].title : '') + '.json' : ids ? 'custom-shortcuts-selection.json' : 'custom-shortcuts.json';
+      download(data, name);
     }).catch(function (e) { say(e.message, true); });
-  };
+  }
+  $('export').onclick = function () { exportIds(null, false); };
+  $('selExport').onclick = function () { exportIds(selectedIds(), $('selNoHost').checked); };
+
+  // ---- import: choose a file, choose what to do with shortcuts that exist, see the result, then apply -------------
+  function importFileReady(file) {
+    var needsHost = file.shortcuts.some(function (sc) { return !sc.url && typeof sc.urlTemplate === 'string'; });
+    state.importFile = file;
+    $('importInfo').textContent = 'The file has ' + plural(file.shortcuts.length, 'shortcut', 'shortcuts') + '.';
+    $('hostRow').hidden = !needsHost; $('eHost').hidden = true; $('importHost').value = needsHost && state.lastHost ? state.lastHost : '';
+    document.querySelector('input[name=mode][value=add]').checked = true;
+    $('importError').hidden = true; $('importGo').disabled = true; $('preview2').textContent = '';
+    $('importDlg').showModal(); previewImport();
+  }
+  function importMode() { return document.querySelector('input[name=mode]:checked').value; }
+  // fill the host into templated addresses; returns null (and says why) when the host is missing or wrong
+  function resolved() {
+    var f = state.importFile, host = $('importHost').value.trim();
+    var needsHost = !$('hostRow').hidden;
+    var out = f.shortcuts.map(function (sc) {
+      var copy = Object.assign({}, sc);
+      if (!copy.url && typeof copy.urlTemplate === 'string') { copy.url = copy.urlTemplate.replace(/\{host\}/g, host); }
+      delete copy.urlTemplate;
+      return copy;
+    });
+    if (needsHost) {
+      var bad = !host || /[\s\/:@?#]/.test(host) ? 'Type just the host name, for example nas.local' : '';
+      $('eHost').hidden = !bad || !host; $('eHost').textContent = bad;
+      if (bad) return null;
+    }
+    return Object.assign({}, f, { shortcuts: out });
+  }
+  var previewSeq = 0;
+  function previewImport() {
+    var body = resolved(), box = $('preview2'), seq = ++previewSeq;
+    $('importError').hidden = true;
+    if (!body) { box.textContent = ''; box.appendChild(h('span', { 'class': 'none', text: 'Enter the host name to see what would change.' })); $('importGo').disabled = true; return; }
+    api('POST', 'import', Object.assign({}, body, { mode: importMode(), dryRun: true })).then(function (r) {
+      if (seq !== previewSeq) return;
+      box.textContent = '';
+      var parts = [];
+      function list(label, titles) { if (titles.length) { parts.push(h('div', {}, document.createTextNode(label + ' (' + titles.length + ')'), h('ul', {}, ...titles.slice(0, 12).map(function (t) { return h('li', { text: t }); }), titles.length > 12 ? h('li', { text: '… and ' + (titles.length - 12) + ' more' }) : null))); } }
+      list('New', r.new); list('Updated', r.updated); list('Unchanged', r.unchanged);
+      list('Skipped', r.skipped.map(function (s) { return s.title + ' — ' + s.why; }));
+      if (r.mode === 'replace') parts.unshift(h('div', { 'class': 'error', text: r.removed + ' current ' + (r.removed === 1 ? 'shortcut is' : 'shortcuts are') + ' deleted first.' }));
+      if (!parts.length) parts.push(h('span', { 'class': 'none', text: 'Nothing in the file.' }));
+      parts.forEach(function (p) { box.appendChild(p); });
+      $('importGo').disabled = r.new.length + r.updated.length + (r.mode === 'replace' ? r.removed : 0) === 0;
+      state.lastPreview = r;
+    }).catch(function (e) { if (seq !== previewSeq) return; box.textContent = ''; $('importError').hidden = false; $('importError').textContent = e.message; $('importGo').disabled = true; });
+  }
   $('import').onclick = function () { $('importFile').click(); };
   $('importFile').onchange = function () {
     var f = this.files[0]; this.value = '';
     if (!f) return;
-    f.text().then(function (t) { return api('POST', 'import', JSON.parse(t)); })
-      .then(function (r) { return afterChange('Imported ' + r.imported + ' shortcut' + (r.imported === 1 ? '' : 's') + '.'); })
-      .catch(function (e) { say(e instanceof SyntaxError ? 'That file is not valid JSON.' : e.message, true); });
+    f.text().then(function (t) { return JSON.parse(t); }).then(function (file) {
+      if (!file || file.format !== 'custom-shortcuts' || !Array.isArray(file.shortcuts)) { say('That is not a Custom Shortcuts file.', true); return; }
+      importFileReady(file);
+    }).catch(function () { say('That file is not valid JSON.', true); });
+  };
+  document.querySelectorAll('input[name=mode]').forEach(function (r) { r.onchange = previewImport; });
+  $('importHost').addEventListener('input', previewImport);
+  $('importCancel').onclick = function () { $('importDlg').close(); };
+  $('importForm').onsubmit = function (ev) {
+    ev.preventDefault();
+    var body = resolved(); if (!body) return;
+    var mode = importMode();
+    if (mode === 'replace' && !window.confirm('Delete all ' + state.items.length + ' current shortcuts and import this file instead? This cannot be undone.')) return;
+    state.lastHost = $('importHost').value.trim();
+    $('importGo').disabled = true;
+    api('POST', 'import', Object.assign({}, body, { mode: mode })).then(function (r) {
+      $('importDlg').close();
+      var bits = [];
+      if (r.new.length) bits.push(r.new.length + ' added'); if (r.updated.length) bits.push(r.updated.length + ' updated'); if (r.skipped.length) bits.push(r.skipped.length + ' skipped');
+      return afterChange('Imported: ' + (bits.join(', ') || 'nothing changed') + '.');
+    }).catch(function (e) { $('importError').hidden = false; $('importError').textContent = e.message; $('importGo').disabled = false; });
   };
 
   // ---- start ----------------------------------------------------------------------------------------------------------
@@ -208,10 +393,10 @@
   api('GET', 'me').then(function (me) {
     if (!me.isAdmin) { say('Only DSM administrators can manage shortcuts. You are signed in as ' + me.user + '.', true); $('hint').hidden = true; return; }
     enable(true);
-    return load().then(function () {
+    return load().then(loadSettings).then(refreshPending).then(function () {
       // re-apply who may see each shortcut: heals any rule DSM lost, costs two quick calls
       return api('POST', 'sync').then(function () {
-        if (notice === 'applied') { say('Changes saved. Reload the DSM page to see them in the main menu.'); }
+        if (notice === 'applied') { say('The menu is updated. Reload the DSM page to see it in the main menu.'); }
       }).catch(function (e) { say('Could not update who can see the shortcuts: ' + e.message, true); });
     });
   }).catch(function (e) { say(e.status === 401 ? 'Your DSM session has expired. Reload the page.' : e.message, true); });

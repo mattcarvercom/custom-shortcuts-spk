@@ -19,8 +19,10 @@ const MAX_BODY = 3 * 1024 * 1024;
 const MAX_ICON = 400 * 1024;
 const Rules = require('./web/validate.js');   // the same rules the form applies while typing
 const MAX_SHORTCUTS = 500;
+const MARKER = ' *';   // appended to the menu title when "mark custom shortcuts" is on
+const DEFAULT_SETTINGS = { enabled: true, mark: false, monitor: false, autohide: false, desktop: false };
 // Version of the export/import file layout. Bump it when the layout changes and keep reading every older number.
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const STATIC = { '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'],
                  '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/validate.js': ['validate.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
@@ -43,16 +45,24 @@ function createApp(opts) {
   const db = new DatabaseSync(opts.db);
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
     CREATE TABLE IF NOT EXISTS shortcuts(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '', url TEXT NOT NULL, audience TEXT NOT NULL DEFAULT 'admins');
-    CREATE TABLE IF NOT EXISTS icons(shortcut_id INTEGER NOT NULL REFERENCES shortcuts(id) ON DELETE CASCADE, size INTEGER NOT NULL, png BLOB NOT NULL, PRIMARY KEY(shortcut_id,size));`);
-  if (!db.prepare('PRAGMA table_info(shortcuts)').all().some(c => c.name === 'audience')) {   // database from before audiences existed
-    db.exec("ALTER TABLE shortcuts ADD COLUMN audience TEXT NOT NULL DEFAULT 'admins'");
-  }
+    CREATE TABLE IF NOT EXISTS icons(shortcut_id INTEGER NOT NULL REFERENCES shortcuts(id) ON DELETE CASCADE, size INTEGER NOT NULL, png BLOB NOT NULL, PRIMARY KEY(shortcut_id,size));
+    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+  // databases from before a column existed
+  const have = db.prepare('PRAGMA table_info(shortcuts)').all().map(c => c.name);
+  if (!have.includes('audience')) db.exec("ALTER TABLE shortcuts ADD COLUMN audience TEXT NOT NULL DEFAULT 'admins'");
+  if (!have.includes('hidden')) db.exec('ALTER TABLE shortcuts ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0');          // hidden by the administrator
+  if (!have.includes('auto_hidden')) db.exec('ALTER TABLE shortcuts ADD COLUMN auto_hidden INTEGER NOT NULL DEFAULT 0'); // hidden because its target is down
   const q = {
-    list: db.prepare('SELECT id,title,descr,url,audience FROM shortcuts ORDER BY title COLLATE NOCASE,id'),
-    one: db.prepare('SELECT id,title,descr,url,audience FROM shortcuts WHERE id=?'),
+    list: db.prepare('SELECT id,title,descr,url,audience,hidden,auto_hidden FROM shortcuts ORDER BY title COLLATE NOCASE,id'),
+    one: db.prepare('SELECT id,title,descr,url,audience,hidden,auto_hidden FROM shortcuts WHERE id=?'),
     count: db.prepare('SELECT COUNT(*) n FROM shortcuts'),
-    ins: db.prepare('INSERT INTO shortcuts(title,descr,url,audience) VALUES(?,?,?,?)'),
-    upd: db.prepare('UPDATE shortcuts SET title=?,descr=?,url=?,audience=? WHERE id=?'),
+    ins: db.prepare('INSERT INTO shortcuts(title,descr,url,audience,hidden) VALUES(?,?,?,?,?)'),
+    upd: db.prepare('UPDATE shortcuts SET title=?,descr=?,url=?,audience=?,hidden=? WHERE id=?'),
+    setHidden: db.prepare('UPDATE shortcuts SET hidden=? WHERE id=?'),
+    setAuto: db.prepare('UPDATE shortcuts SET auto_hidden=? WHERE id=?'),
+    delAll: db.prepare('DELETE FROM shortcuts'),
+    getSet: db.prepare('SELECT value FROM settings WHERE key=?'),
+    putSet: db.prepare('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)'),
     del: db.prepare('DELETE FROM shortcuts WHERE id=?'),
     icons: db.prepare('SELECT size,png FROM icons WHERE shortcut_id=?'),
     icon: db.prepare('SELECT png FROM icons WHERE shortcut_id=? AND size=?'),
@@ -60,6 +70,26 @@ function createApp(opts) {
     delIcons: db.prepare('DELETE FROM icons WHERE shortcut_id=?'),
   };
   const tx = (fn) => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+
+  // ---- settings and the "menu not updated yet" counter ----------------------------------------------------------------
+  function settings() {
+    const out = { ...DEFAULT_SETTINGS };
+    for (const k of Object.keys(DEFAULT_SETTINGS)) { const r = q.getSet.get(k); if (r) out[k] = r.value === '1'; }
+    return out;
+  }
+  function saveSettings(b) {
+    if (!b || typeof b !== 'object' || Array.isArray(b)) throw new HttpError(400, 'JSON object expected');
+    for (const k of Object.keys(b)) {
+      if (!(k in DEFAULT_SETTINGS)) throw new HttpError(400, `unknown setting ${k}`);
+      if (typeof b[k] !== 'boolean') throw new HttpError(400, `${k} must be true or false`);
+    }
+    tx(() => { for (const [k, v] of Object.entries(b)) q.putSet.run(k, v ? '1' : '0'); });
+    return settings();
+  }
+  // DSM reads its menu only when the package starts, so a change is "pending" until the package has restarted. Starting
+  // fresh means the config written at startup is what DSM reads, which is why the counter lives in memory.
+  let pending = 0;
+  const touch = (n = 1) => { pending += n; };
 
   // ---- DSM config + icon files ------------------------------------------------------------------------------
   function writeAtomic(file, data) {
@@ -71,15 +101,17 @@ function createApp(opts) {
     const base = JSON.parse(fs.readFileSync(opts.baseConfig, 'utf8'));
     const imagesDir = path.join(opts.uiDir, 'images');
     fs.mkdirSync(imagesDir, { recursive: true });
-    const urls = {}, wanted = new Set();
+    const urls = {}, wanted = new Set(), st = settings();
     for (const r of q.list.all()) {
+      if (!st.enabled || r.hidden || r.auto_hidden) continue;   // not in the menu; its icons are tidied away below and rebuilt when it returns
       const have = new Map(q.icons.all(r.id).map(i => [i.size, i.png]));
       let icon = MANAGER_ICON;
       if (ICON_SIZES.every(s => have.has(s))) {
         for (const s of ICON_SIZES) { const n = `s${r.id}_${s}.png`; wanted.add(n); writeAtomic(path.join(imagesDir, n), have.get(s)); }
         icon = `images/s${r.id}_{0}.png`;
       }
-      urls[PREFIX + r.id] = { title: r.title, desc: r.title, type: 'url', url: r.url, icon, allUsers: true, grantPrivilege: 'all', advanceGrantPrivilege: true };
+      const shown = st.mark ? r.title + MARKER : r.title;
+      urls[PREFIX + r.id] = { title: shown, desc: shown, type: 'url', url: r.url, icon, allUsers: true, grantPrivilege: 'all', advanceGrantPrivilege: true };
     }
     for (const f of fs.readdirSync(imagesDir)) if (/^s\d+_\d+\.png$/.test(f) && !wanted.has(f)) fs.rmSync(path.join(imagesDir, f), { force: true });
     const cfg = Object.keys(urls).length ? { ...base, '.url': urls } : base;
@@ -108,17 +140,18 @@ function createApp(opts) {
     if (bad) throw new HttpError(400, bad);
     const title = b.title.trim(), url = b.url.trim(), comment = typeof b.comment === 'string' ? b.comment.trim() : '';
     if (b.audience !== undefined && b.audience !== 'admins' && b.audience !== 'everyone') throw new HttpError(400, 'audience must be admins or everyone');
-    return { title, comment: comment.trim(), url, audience: b.audience, icons: decodeIcons(b.icons) };
+    if (b.hidden !== undefined && typeof b.hidden !== 'boolean') throw new HttpError(400, 'hidden must be true or false');
+    return { title, comment: comment.trim(), url, audience: b.audience, hidden: b.hidden, icons: decodeIcons(b.icons) };
   }
   const storeIcons = (id, icons) => { q.delIcons.run(id); for (const [s, png] of icons) q.putIcon.run(id, s, png); };
   const dataUrl = (png) => 'data:image/png;base64,' + Buffer.from(png).toString('base64');
   function view(r) {
     const p = q.icon.get(r.id, 48);
-    return { id: r.id, title: r.title, comment: r.descr, url: r.url, audience: r.audience, icon: p ? dataUrl(p.png) : null };
+    return { id: r.id, title: r.title, comment: r.descr, url: r.url, audience: r.audience, hidden: !!r.hidden, autoHidden: !!r.auto_hidden, icon: p ? dataUrl(p.png) : null };
   }
   function create(sc) {
     if (q.count.get().n >= MAX_SHORTCUTS) throw new HttpError(400, `at most ${MAX_SHORTCUTS} shortcuts`);
-    const id = Number(q.ins.run(sc.title, sc.comment, sc.url, sc.audience || 'admins').lastInsertRowid);
+    const id = Number(q.ins.run(sc.title, sc.comment, sc.url, sc.audience || 'admins', sc.hidden ? 1 : 0).lastInsertRowid);
     if (sc.icons) storeIcons(id, sc.icons);
     return id;
   }
@@ -165,6 +198,38 @@ function createApp(opts) {
     if (cache.size > 200) cache.clear();
     cache.set(key, { value, until: Date.now() + 5000 });
     return value;
+  }
+
+  // ---- export / import ------------------------------------------------------------------------------------------------
+  function exportFile(rows) {
+    const out = rows.map(r => {
+      const icons = {}; for (const i of q.icons.all(r.id)) icons[String(i.size)] = dataUrl(i.png);
+      return { title: r.title, comment: r.descr, url: r.url, audience: r.audience, hidden: r.hidden ? true : undefined, icons: Object.keys(icons).length === ICON_SIZES.length ? icons : undefined };
+    });
+    return { format: 'custom-shortcuts', schemaVersion: SCHEMA_VERSION, shortcuts: out };
+  }
+  // What an import would do, decided without changing anything. A shortcut is identified by its address (see urlKey).
+  function planImport(list, mode) {
+    const existing = new Map(mode === 'replace' ? [] : q.list.all().map(r => [Rules.urlKey(r.url), r]));
+    const seen = new Set(), items = [];
+    for (const sc of list) {
+      const key = Rules.urlKey(sc.url);
+      if (seen.has(key)) { items.push({ sc, action: 'skip', why: 'same address twice in the file' }); continue; }
+      seen.add(key);
+      const row = existing.get(key);
+      if (!row) { items.push({ sc, action: 'new' }); continue; }
+      if (mode === 'add') { items.push({ sc, action: 'skip', why: 'already exists' }); continue; }
+      const sameIcons = !sc.icons || [...sc.icons].every(([s, png]) => { const c = q.icon.get(row.id, s); return c && Buffer.from(c.png).equals(png); });
+      const same = row.title === sc.title && row.descr === sc.comment && (sc.audience === undefined || row.audience === sc.audience) && (sc.hidden === undefined || !!row.hidden === sc.hidden) && sameIcons;
+      items.push({ sc, row, action: same ? 'same' : 'update' });
+    }
+    const finalCount = (mode === 'replace' ? 0 : q.count.get().n) + items.filter(i => i.action === 'new').length;
+    if (finalCount > MAX_SHORTCUTS) throw new HttpError(400, `at most ${MAX_SHORTCUTS} shortcuts`);
+    return { mode, items, removed: mode === 'replace' ? q.count.get().n : 0 };
+  }
+  function summary(plan, dryRun) {
+    const t = (a) => plan.items.filter(i => i.action === a).map(i => i.sc.title);
+    return { dryRun, mode: plan.mode, new: t('new'), updated: t('update'), unchanged: t('same'), skipped: plan.items.filter(i => i.action === 'skip').map(i => ({ title: i.sc.title, why: i.why })), removed: plan.removed };
   }
 
   // ---- who may launch each shortcut -------------------------------------------------------------------------------
@@ -260,7 +325,7 @@ function createApp(opts) {
     if (p === '/api/shortcuts' && req.method === 'GET') return json(res, 200, q.list.all().map(view));
     if (p === '/api/shortcuts' && req.method === 'POST') {
       const sc = parseShortcut(await readBody(req));
-      const id = tx(() => create(sc)); regenerate();
+      const id = tx(() => create(sc)); regenerate(); touch();
       await applyPrivileges(sess, grantsFor([id]));
       return json(res, 201, { id });
     }
@@ -271,29 +336,61 @@ function createApp(opts) {
       if (req.method === 'PUT') {
         const sc = parseShortcut(await readBody(req));
         const cur = q.one.get(id);
-        tx(() => { q.upd.run(sc.title, sc.comment, sc.url, sc.audience || cur.audience, id); if (sc.icons) storeIcons(id, sc.icons); }); regenerate();
+        tx(() => { q.upd.run(sc.title, sc.comment, sc.url, sc.audience || cur.audience, sc.hidden === undefined ? cur.hidden : (sc.hidden ? 1 : 0), id); if (sc.icons) storeIcons(id, sc.icons); }); regenerate(); touch();
         await applyPrivileges(sess, grantsFor([id]));
         return json(res, 200, { id });
       }
-      if (req.method === 'DELETE') { tx(() => q.del.run(id)); regenerate(); await applyPrivileges(sess, [], [id]); return json(res, 200, { id }); }
+      if (req.method === 'PATCH') {   // show or hide one shortcut without touching anything else
+        const b = await readBody(req);
+        if (!b || typeof b.hidden !== 'boolean') throw new HttpError(400, 'hidden (true or false) expected');
+        q.setHidden.run(b.hidden ? 1 : 0, id); q.setAuto.run(0, id); regenerate(); touch();
+        return json(res, 200, { id, hidden: b.hidden });
+      }
+      if (req.method === 'DELETE') { tx(() => q.del.run(id)); regenerate(); touch(); await applyPrivileges(sess, [], [id]); return json(res, 200, { id }); }
+    }
+    if (p === '/api/settings') {
+      if (req.method === 'GET') return json(res, 200, settings());
+      if (req.method === 'PUT') { const before = settings(), now = saveSettings(await readBody(req)); if (before.enabled !== now.enabled || before.mark !== now.mark) { regenerate(); touch(); } return json(res, 200, now); }
+    }
+    if (p === '/api/menu' && req.method === 'GET') return json(res, 200, { pending });   // changes saved but not yet in DSM's menu
+    if (p === '/api/visibility' && req.method === 'POST') {   // show all / hide all (or a chosen set) in one step
+      const b = await readBody(req);
+      if (!b || typeof b.hidden !== 'boolean') throw new HttpError(400, 'hidden (true or false) expected');
+      let ids = q.list.all().map(r => r.id);
+      if (b.ids !== undefined) { if (!Array.isArray(b.ids) || !b.ids.every(Number.isInteger)) throw new HttpError(400, 'ids must be a list of numbers'); const want = new Set(b.ids); ids = ids.filter(i => want.has(i)); }
+      tx(() => { for (const id of ids) { q.setHidden.run(b.hidden ? 1 : 0, id); q.setAuto.run(0, id); } });
+      regenerate(); touch(ids.length ? 1 : 0);
+      return json(res, 200, { changed: ids.length });
     }
     if (p === '/api/export' && req.method === 'GET') {
-      const out = q.list.all().map(r => {
-        const icons = {}; for (const i of q.icons.all(r.id)) icons[String(i.size)] = dataUrl(i.png);
-        return { title: r.title, comment: r.descr, url: r.url, audience: r.audience, icons: Object.keys(icons).length === ICON_SIZES.length ? icons : undefined };
-      });
-      return json(res, 200, { format: 'custom-shortcuts', schemaVersion: SCHEMA_VERSION, shortcuts: out });
+      let rows = q.list.all();
+      const want = url.searchParams.get('ids');
+      if (want !== null) { const set = new Set(want.split(',').filter(Boolean).map(Number)); rows = rows.filter(r => set.has(r.id)); }
+      return json(res, 200, exportFile(rows));
     }
     if (p === '/api/import' && req.method === 'POST') {
       const b = await readBody(req);
       if (!b || b.format !== 'custom-shortcuts' || !Array.isArray(b.shortcuts)) throw new HttpError(400, 'not a Custom Shortcuts export');
       if (!Number.isInteger(b.schemaVersion) || b.schemaVersion < 1) throw new HttpError(400, 'export file has no valid schemaVersion');
       if (b.schemaVersion > SCHEMA_VERSION) throw new HttpError(400, `export file uses schema ${b.schemaVersion}; this version understands up to ${SCHEMA_VERSION}. Update Custom Shortcuts and try again`);
+      const mode = b.mode === undefined ? 'add' : b.mode;
+      if (!['add', 'upsert', 'replace'].includes(mode)) throw new HttpError(400, 'mode must be add, upsert or replace');
       const list = b.shortcuts.map(parseShortcut);
-      if (q.count.get().n + list.length > MAX_SHORTCUTS) throw new HttpError(400, `at most ${MAX_SHORTCUTS} shortcuts`);
-      const ids = tx(() => list.map(sc => create(sc))); regenerate();
-      await applyPrivileges(sess, grantsFor(ids));
-      return json(res, 200, { imported: list.length });
+      const plan = planImport(list, mode);
+      if (b.dryRun === true) return json(res, 200, summary(plan, true));
+      const gone = mode === 'replace' ? q.list.all().map(r => r.id) : [];
+      const ids = tx(() => {
+        if (mode === 'replace') q.delAll.run();
+        const touched = [];
+        for (const it of plan.items) {
+          if (it.action === 'new') touched.push(create(it.sc));
+          else if (it.action === 'update') { const c = it.row; q.upd.run(it.sc.title, it.sc.comment, c.url, it.sc.audience || c.audience, it.sc.hidden === undefined ? c.hidden : (it.sc.hidden ? 1 : 0), c.id); if (it.sc.icons) storeIcons(c.id, it.sc.icons); touched.push(c.id); }
+        }
+        return touched;
+      });
+      regenerate(); if (ids.length || gone.length) touch();
+      await applyPrivileges(sess, grantsFor(ids), gone.filter(g => !ids.includes(g)));
+      return json(res, 200, { ...summary(plan, false), imported: plan.items.filter(i => i.action === 'new').length });
     }
     if (p === '/api/sync' && req.method === 'POST') {   // re-apply every rule: heals shortcuts whose rule was lost
       const ids = q.list.all().map(r => r.id);

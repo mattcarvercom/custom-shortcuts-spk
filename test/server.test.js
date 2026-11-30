@@ -266,16 +266,17 @@ test('export carries a schema version; import rejects missing, invalid and newer
   const { call } = await setup(t);
   await call('POST', '/api/shortcuts', { body: { title: 'A', comment: 'note', url: 'https://a.example/' } });
   const exp = (await call('GET', '/api/export')).json;
-  assert.equal(exp.schemaVersion, 1); assert.equal(exp.shortcuts[0].comment, 'note');
+  assert.equal(exp.schemaVersion, 2); assert.equal(exp.shortcuts[0].comment, 'note');
   const imp = (body) => call('POST', '/api/import', { body });
   assert.equal((await imp(exp)).status, 200);
+  assert.equal((await imp({ ...exp, schemaVersion: 1, shortcuts: [{ title: 'Old file', url: 'https://old.example/' }] })).status, 200, 'files from schema 1 are still read');
   for (const bad of [undefined, 0, '1', 1.5]) {
     const r = await imp({ ...exp, schemaVersion: bad });
     assert.equal(r.status, 400); assert.match(r.json.error, /schemaVersion/);
   }
-  const newer = await imp({ ...exp, schemaVersion: 2 });
-  assert.equal(newer.status, 400); assert.match(newer.json.error, /schema 2.*up to 1/);
-  assert.equal((await call('GET', '/api/shortcuts')).json.length, 2, 'rejected imports add nothing');
+  const newer = await imp({ ...exp, schemaVersion: 3 });
+  assert.equal(newer.status, 400); assert.match(newer.json.error, /schema 3.*up to 2/);
+  assert.equal((await call('GET', '/api/shortcuts')).json.length, 2, 'the same file adds nothing again; rejected imports add nothing');
 });
 
 test('special characters: control, invisible, direction-changing and markup characters are refused everywhere', async (t) => {
@@ -313,4 +314,127 @@ test('only differing privilege rules are sent: re-syncing an up-to-date list mak
   assert.deepEqual([...dsm.rules], [ADM(id)]); assert.equal(writes() - n, 1);
   dsm.rules.delete(ADM(id)); const m = writes(); await call('POST', '/api/sync');
   assert.deepEqual([...dsm.rules], [ADM(id)]); assert.equal(writes() - m, 1);
+});
+
+// ---- hide / show, global switch, marker, batching ------------------------------------------------------------------
+const add = async (call, title, url, extra = {}) => (await call('POST', '/api/shortcuts', { body: { title, url, ...extra } })).json.id;
+const menuIds = (config) => Object.keys(config()['.url'] || {}).map(k => Number(k.split('.S').pop())).sort((a, b) => a - b);
+
+test('hiding a shortcut takes it out of the menu config and keeps it in the list; showing it brings it back', async (t) => {
+  const { call, config, images } = await setup(t);
+  const a = await add(call, 'A', 'https://a.example/', { icons: icons() }), b = await add(call, 'B', 'https://b.example/');
+  assert.deepEqual(menuIds(config), [a, b]);
+  assert.equal((await call('PATCH', `/api/shortcuts/${a}`, { body: { hidden: true } })).status, 200);
+  assert.deepEqual(menuIds(config), [b]);
+  assert.deepEqual(images().filter(f => f.startsWith('s')), [], 'icons of a hidden shortcut are tidied away');
+  const list = (await call('GET', '/api/shortcuts')).json;
+  assert.equal(list.length, 2); assert.equal(list.find(x => x.id === a).hidden, true); assert.equal(list.find(x => x.id === b).hidden, false);
+  await call('PATCH', `/api/shortcuts/${a}`, { body: { hidden: false } });
+  assert.deepEqual(menuIds(config), [a, b]);
+  assert.equal(images().filter(f => f.startsWith('s')).length, ICON_SIZES.length, 'icons come back');
+  assert.equal((await call('PATCH', `/api/shortcuts/${a}`, { body: { hidden: 'yes' } })).status, 400);
+  assert.equal((await call('PATCH', '/api/shortcuts/9999', { body: { hidden: true } })).status, 404);
+  assert.equal((await call('PATCH', `/api/shortcuts/${a}`, { as: 'usr', body: { hidden: true } })).status, 403);
+});
+
+test('show all / hide all, and the global switch leaves the per-shortcut choices alone', async (t) => {
+  const { call, config } = await setup(t);
+  const a = await add(call, 'A', 'https://a.example/'), b = await add(call, 'B', 'https://b.example/'), c = await add(call, 'C', 'https://c.example/');
+  await call('PATCH', `/api/shortcuts/${b}`, { body: { hidden: true } });
+  assert.deepEqual((await call('POST', '/api/visibility', { body: { hidden: true } })).json, { changed: 3 });
+  assert.deepEqual(menuIds(config), []);
+  assert.deepEqual((await call('POST', '/api/visibility', { body: { hidden: false, ids: [a, c] } })).json, { changed: 2 });
+  assert.deepEqual(menuIds(config), [a, c]);
+  assert.equal((await call('POST', '/api/visibility', { body: { hidden: false, ids: ['x'] } })).status, 400);
+  await call('POST', '/api/visibility', { body: { hidden: false } });
+  // the global switch: nothing in the menu, but who is hidden does not change
+  await call('PATCH', `/api/shortcuts/${b}`, { body: { hidden: true } });
+  assert.equal((await call('PUT', '/api/settings', { body: { enabled: false } })).json.enabled, false);
+  assert.equal(config()['.url'], undefined); assert.ok(config()['custom-shortcuts.js']);
+  assert.deepEqual((await call('GET', '/api/shortcuts')).json.filter(x => x.hidden).map(x => x.id), [b]);
+  await call('PUT', '/api/settings', { body: { enabled: true } });
+  assert.deepEqual(menuIds(config), [a, c], 'the shortcut that was hidden stays hidden');
+});
+
+test('settings: defaults, validation, admin only', async (t) => {
+  const { call } = await setup(t);
+  assert.deepEqual((await call('GET', '/api/settings')).json, { enabled: true, mark: false, monitor: false, autohide: false, desktop: false });
+  assert.equal((await call('PUT', '/api/settings', { body: { mark: 'on' } })).status, 400);
+  assert.equal((await call('PUT', '/api/settings', { body: { nope: true } })).status, 400);
+  assert.equal((await call('PUT', '/api/settings', { as: 'usr', body: { mark: true } })).status, 403);
+  assert.equal((await call('PUT', '/api/settings', { body: { mark: true } })).json.mark, true);
+  assert.equal((await call('GET', '/api/settings')).json.mark, true);
+});
+
+test('the title marker is only in the menu, never in the stored title, and is reversible', async (t) => {
+  const { call, config } = await setup(t);
+  const a = await add(call, 'Gitea', 'https://g.example/');
+  await call('PUT', '/api/settings', { body: { mark: true } });
+  assert.equal(config()['.url'][`SYNO.SDS.CustomShortcuts.S${a}`].title, 'Gitea *');
+  assert.equal((await call('GET', '/api/shortcuts')).json[0].title, 'Gitea');
+  await call('PUT', '/api/settings', { body: { mark: false } });
+  assert.equal(config()['.url'][`SYNO.SDS.CustomShortcuts.S${a}`].title, 'Gitea');
+});
+
+test('changes are counted as pending until the menu is rebuilt (a restart), and reads never count', async (t) => {
+  const { call } = await setup(t);
+  assert.deepEqual((await call('GET', '/api/menu')).json, { pending: 0 });
+  const a = await add(call, 'A', 'https://a.example/');
+  await call('GET', '/api/shortcuts'); await call('GET', '/api/export');
+  assert.equal((await call('GET', '/api/menu')).json.pending, 1);
+  await call('PATCH', `/api/shortcuts/${a}`, { body: { hidden: true } });
+  await call('PUT', `/api/shortcuts/${a}`, { body: { title: 'A2', url: 'https://a.example/' } });
+  assert.equal((await call('GET', '/api/menu')).json.pending, 3);
+});
+
+// ---- export subsets and import modes ---------------------------------------------------------------------------------
+test('export can be limited to chosen shortcuts and carries hidden', async (t) => {
+  const { call } = await setup(t);
+  const a = await add(call, 'A', 'https://a.example/'), b = await add(call, 'B', 'https://b.example/', { hidden: true }), c = await add(call, 'C', 'https://c.example/');
+  const some = (await call('GET', `/api/export?ids=${b},${c}`)).json;
+  assert.deepEqual(some.shortcuts.map(s => s.title), ['B', 'C']);
+  assert.equal(some.shortcuts[0].hidden, true); assert.equal(some.shortcuts[1].hidden, undefined);
+  assert.equal((await call('GET', '/api/export')).json.shortcuts.length, 3);
+  assert.equal((await call('GET', `/api/export?ids=${a}`)).json.shortcuts.length, 1);
+});
+
+test('import modes: add skips what exists, upsert updates, replace swaps everything; dryRun changes nothing', async (t) => {
+  const { call, config } = await setup(t);
+  const a = await add(call, 'A', 'https://a.example/'), b = await add(call, 'B', 'https://b.example/');
+  const file = (shortcuts, extra = {}) => ({ format: 'custom-shortcuts', schemaVersion: 2, shortcuts, ...extra });
+  const imp = async (body) => (await call('POST', '/api/import', { body })).json;
+  const titles = async () => (await call('GET', '/api/shortcuts')).json.map(s => s.title);
+  const input = [{ title: 'A renamed', url: 'https://A.example' }, { title: 'B', url: 'https://b.example/' }, { title: 'C', url: 'https://c.example/' }, { title: 'C again', url: 'https://c.example' }];
+  // preview first: nothing changes
+  const pre = await imp(file(input, { mode: 'upsert', dryRun: true }));
+  assert.deepEqual({ n: pre.new, u: pre.updated, same: pre.unchanged }, { n: ['C'], u: ['A renamed'], same: ['B'] });
+  assert.deepEqual(pre.skipped, [{ title: 'C again', why: 'same address twice in the file' }]);
+  assert.deepEqual(await titles(), ['A', 'B']);
+  // default mode = add: existing addresses are skipped (host case and trailing slash ignored)
+  const addRes = await imp(file(input));
+  assert.deepEqual(addRes.new, ['C']); assert.equal(addRes.skipped.length, 3);
+  assert.deepEqual(await titles(), ['A', 'B', 'C']);
+  assert.deepEqual((await imp(file(input))).new, [], 'the same file again changes nothing');
+  // upsert: A is updated in place (same id, same address kept), C is unchanged
+  const up = await imp(file(input, { mode: 'upsert' }));
+  assert.deepEqual(up.updated, ['A renamed']);
+  const list = (await call('GET', '/api/shortcuts')).json;
+  assert.equal(list.find(s => s.id === a).title, 'A renamed'); assert.equal(list.find(s => s.id === a).url, 'https://a.example/');
+  assert.equal(list.length, 3);
+  // replace swaps the lot, and reports how many it removed
+  const preRep = await imp(file([{ title: 'Z', url: 'https://z.example/' }], { mode: 'replace', dryRun: true }));
+  assert.equal(preRep.removed, 3); assert.equal((await call('GET', '/api/shortcuts')).json.length, 3);
+  const rep = await imp(file([{ title: 'Z', url: 'https://z.example/' }], { mode: 'replace' }));
+  assert.deepEqual(rep.new, ['Z']); assert.deepEqual(await titles(), ['Z']);
+  assert.equal(Object.keys(config()['.url']).length, 1);
+  assert.ok(!Object.keys(config()['.url']).some(k => k.endsWith(`S${a}`) || k.endsWith(`S${b}`)));
+  assert.equal((await call('POST', '/api/import', { body: file([], { mode: 'wipe' }) })).status, 400);
+});
+
+test('import: the limit applies to the result, and upsert can change hidden', async (t) => {
+  const { call } = await setup(t);
+  const a = await add(call, 'A', 'https://a.example/');
+  const r = await call('POST', '/api/import', { body: { format: 'custom-shortcuts', schemaVersion: 2, mode: 'upsert', shortcuts: [{ title: 'A', url: 'https://a.example/', hidden: true }] } });
+  assert.deepEqual(r.json.updated, ['A']);
+  assert.equal((await call('GET', '/api/shortcuts')).json.find(s => s.id === a).hidden, true);
 });

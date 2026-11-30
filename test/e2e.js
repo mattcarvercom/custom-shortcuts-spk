@@ -68,31 +68,99 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => e.firstChild.text
   await p.click('.item button:has-text("Delete")'); await p.waitForSelector('#empty:not([hidden])');
   assert.equal(cfg()['.url'], undefined);
   const [fc2] = await Promise.all([p.waitForEvent('filechooser'), p.click('#import')]);
-  await fc2.setFiles(exported); await p.waitForSelector('.item .name');
+  await fc2.setFiles(exported);
+  await p.waitForFunction(() => !document.getElementById('importGo').disabled);      // the preview says one new shortcut
+  assert.match(await p.locator('#preview2').innerText(), /New \(1\)[\s\S]*Gitea Git/);
+  await p.click('#importGo'); await p.waitForSelector('.item .name');
   assert.equal(await nameOf(p), 'Gitea Git');
+  // importing the same file again changes nothing: the preview shows it as skipped and Import stays disabled
+  const [fc3] = await Promise.all([p.waitForEvent('filechooser'), p.click('#import')]);
+  await fc3.setFiles(exported); await p.waitForSelector('#preview2 li');
+  assert.match(await p.locator('#preview2').innerText(), /Skipped \(1\)[\s\S]*already exists/); assert.equal(await p.isDisabled('#importGo'), true);
+  await p.click('#importCancel');
+  // hide / show: the row dims, the menu config loses it, the list keeps it
+  await p.click('.item button:has-text("Hide")'); await p.waitForSelector('.item.hidden');
+  assert.equal(cfg()['.url'], undefined); assert.equal(await p.locator('.item .badge:has-text("Hidden")').count(), 1);
+  await p.click('.item button:has-text("Show")'); await p.waitForSelector('.item:not(.hidden)');
+  assert.equal(Object.keys(cfg()['.url']).length, 1);
+  // clone: the form opens with a copy (title + ' copy', same address selected for replacing), icons carried over
+  await p.click('.item button:has-text("Clone")'); await p.waitForFunction(() => document.getElementById('fTitle').value === 'Gitea Git copy'); assert.equal(await p.inputValue('#fTitle'), 'Gitea Git copy');
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'fUrl');
+  assert.match(await p.locator('#wUrl').innerText(), /already uses this address/);
+  await p.fill('#fUrl', 'https://clone.example/'); await p.click('#save');
+  await p.waitForFunction(() => document.querySelectorAll('.item').length === 2);
+  assert.equal(Object.keys(cfg()['.url']).length, 2);
+  const clones = Object.entries(cfg()['.url']).filter(([, v]) => v.title === 'Gitea Git copy'); assert.equal(clones.length, 1);
+  assert.match(clones[0][1].icon, /images\/s\d+_\{0\}\.png/, 'the clone has its own icons, not the fallback');
+  // one shortcut exported on its own, without the host: the file carries a template for the importer
+  await p.locator('.item', { hasText: 'Gitea Git copy' }).locator('input.pick').check();
+  await p.check('#selNoHost');
+  const [dlSel] = await Promise.all([p.waitForEvent('download'), p.click('#selExport')]);
+  const selFile = path.join(dir, 'sel.json'); await dlSel.saveAs(selFile);
+  const sel = JSON.parse(fs.readFileSync(selFile)); assert.equal(sel.shortcuts.length, 1); assert.equal(sel.shortcuts[0].url, undefined); assert.equal(sel.shortcuts[0].urlTemplate, 'https://{host}/');
+  await p.click('#selClear');
+  // a templated file asks for the host once, fills it in and previews before anything changes
+  const [fc4] = await Promise.all([p.waitForEvent('filechooser'), p.click('#import')]);
+  await fc4.setFiles(selFile); await p.waitForSelector('#hostRow:not([hidden])');
+  assert.equal(await p.isDisabled('#importGo'), true); await p.fill('#importHost', 'nas.lan');
+  await p.waitForFunction(() => /New \(1\)/.test(document.getElementById('preview2').innerText));
+  await p.click('#importGo'); await p.waitForFunction(() => document.querySelectorAll('.item').length === 3);
+  assert.ok(Object.values(cfg()['.url']).some(v => v.url === 'https://nas.lan/'));
+  // clean up: delete the two extra shortcuts so the rest of the run starts from one
+  for (let i = 0; i < 2; i++) { await p.locator('.item', { hasText: /copy/ }).first().locator('button:has-text("Delete")').click(); await p.waitForFunction((n) => document.querySelectorAll('.item').length === n, 2 - i); }
+  // settings: the marker is only in the menu config, the global switch empties it, nothing is lost
+  await p.click('#settings'); await p.check('#sMark');
+  await p.waitForFunction(() => /Setting saved/.test(document.getElementById('status').innerText));
+  assert.equal(Object.values(cfg()['.url'])[0].title, 'Gitea Git *'); assert.equal(await nameOf(p), 'Gitea Git');
+  await p.uncheck('#sMark'); await p.uncheck('#sEnabled');
+  await p.waitForFunction(() => document.getElementById('sEnabled').checked === false);
+  await p.waitForFunction(() => /Setting saved/.test(document.getElementById('status').innerText));
+  assert.equal(cfg()['.url'], undefined); assert.equal(await p.locator('.item').count(), 1);
+  await p.check('#sEnabled'); await p.click('#settingsClose'); await p.waitForFunction(() => document.getElementById('settingsDlg').open === false);
+  assert.equal(Object.keys(cfg()['.url']).length, 1);
+  // paste: an image on the clipboard becomes the icon; an empty clipboard says so
+  await p.click('#add'); await p.fill('#fTitle', 'Pasted'); await p.fill('#fUrl', 'https://paste.example/');
+  const PNGDATA = fs.readFileSync(R + '/custom-shortcuts.png').toString('base64');
+  await p.evaluate((b64) => { const z = document.getElementById('pasteZone'); z.focus(); const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const dt = new DataTransfer(); dt.items.add(new File([bytes], 'x.png', { type: 'image/png' }));
+    z.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }, PNGDATA);
+  await p.waitForFunction(() => document.getElementById('iconNote').textContent.length > 0);
+  await p.evaluate(() => { const z = document.getElementById('pasteZone'); z.dispatchEvent(new ClipboardEvent('paste', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true })); });
+  assert.match(await p.locator('#formError').innerText(), /clipboard has no image/);
+  await p.click('#save'); await p.waitForFunction(() => document.querySelectorAll('.item').length === 2);
+  const pasted = Object.entries(cfg()['.url']).find(([, v]) => v.title === 'Pasted'); assert.match(pasted[1].icon, /images\/s\d+_\{0\}\.png/);
+  await p.locator('.item', { hasText: 'Pasted' }).locator('button:has-text("Delete")').click(); await p.waitForFunction(() => document.querySelectorAll('.item').length === 1);
   // markup-looking text is displayed literally (angle brackets are refused, entities must not be decoded)
   const lit = '&lt;b&gt;x&lt;/b&gt; &amp;';
   await p.click('#add'); await p.fill('#fTitle', lit); await p.fill('#fUrl', 'https://a.example/'); await p.click('#save');
   await p.waitForFunction(() => document.querySelectorAll('.item').length === 2);
   assert.equal(await p.evaluate(() => [...document.querySelectorAll('.item .name')].map(e => e.firstChild.textContent).includes('&lt;b&gt;x&lt;/b&gt; &amp;')), true);
   assert.equal(await p.locator('.item b').count(), 0);
-  // --- inside the DSM window: a save asks the desktop code to restart the package and waits for its answer
+  // --- inside the DSM window: changes only raise a notice; Update menu asks the desktop code to restart the package once
   {
     const ctx = await browser.newContext(); await ctx.addCookies([{ name: 'id', value: 'adm', url: URL }]);
     const host = await ctx.newPage(); host.on('dialog', d => d.accept());
     await host.route('**/host.html', r => r.fulfill({ contentType: 'text/html', body: `<iframe id="f" src="/custom-shortcuts/#t=${SESS.adm.token}" style="width:900px;height:700px"></iframe>
-<script>window.asked = 0; addEventListener('message', e => { if (e.data && e.data.type === 'custom-shortcuts:apply') { window.asked++; setTimeout(() => document.getElementById('f').contentWindow.postMessage({ type: 'custom-shortcuts:applied', ok: window.okAnswer !== false }, location.origin), 300); } });</script>` }));
+<script>window.asked = 0; window.pend = null; addEventListener('message', e => { if (e.data && e.data.type === 'custom-shortcuts:pending') window.pend = e.data.pending;
+ if (e.data && e.data.type === 'custom-shortcuts:apply') { window.asked++; setTimeout(() => document.getElementById('f').contentWindow.postMessage({ type: 'custom-shortcuts:applied', ok: window.okAnswer !== false }, location.origin), 300); } });</script>` }));
     await host.goto(`http://127.0.0.1:${port}/host.html`);
     const f = host.frameLocator('#f');
     await f.locator('#add').waitFor(); await host.waitForFunction(() => !window.frames[0].document.getElementById('add').disabled);
-    await f.locator('.item button:has-text("Delete")').first().click();
-    await f.locator('#status').filter({ hasText: 'Updating the DSM menu' }).waitFor();
-    assert.equal(await f.locator('#add').isDisabled(), true, 'controls locked while the menu is refreshed');
+    // everything done so far in this run is still pending (the server was never restarted): the notice shows it
+    await f.locator('#pending').waitFor();
+    const n0 = Number((await f.locator('#pendingText').innerText()).match(/^(\d+)/)[1]); assert.ok(n0 > 5, 'earlier changes are counted');
+    await f.locator('.item button:has-text("Hide")').first().click();
+    await f.locator('#pendingText').filter({ hasText: `${n0 + 1} changes are saved but not in the DSM menu yet` }).waitFor();
+    await f.locator('.item button:has-text("Show")').first().click();
+    await f.locator('#pendingText').filter({ hasText: `${n0 + 2} changes are saved` }).waitFor();
+    assert.equal(await host.evaluate(() => window.asked), 0, 'saving never restarts the package');
+    assert.equal(await host.evaluate(() => window.pend), n0 + 2, 'the DSM window is told how many changes are pending');
+    await f.locator('#applyMenu').click();
     await f.locator('#status').filter({ hasText: 'Reload the DSM page' }).waitFor();
-    assert.equal(await host.evaluate(() => window.asked), 1);
+    assert.equal(await host.evaluate(() => window.asked), 1, 'one restart for the whole batch');
     await host.evaluate(() => { window.okAnswer = false; });
-    await f.locator('.item button:has-text("Delete")').first().click();
-    await f.locator('#status.error').filter({ hasText: 'could not be refreshed automatically' }).waitFor();
+    await f.locator('#applyMenu').click();
+    await f.locator('#status.error').filter({ hasText: 'could not be updated automatically' }).waitFor();
     await ctx.close();
   }
   // --- non-administrator
