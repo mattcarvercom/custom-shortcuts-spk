@@ -113,16 +113,21 @@ function sniffImage(buf, type) {
 function pngWidth(buf) { return buf.length > 24 ? buf.readUInt32BE(16) : 0; }
 
 // One request for the page, then at most a few more for the manifest and the icon. Everything it finds is a suggestion.
-async function fetchFromAddress(address) {
+// The page is the one thing that must answer. The manifest and the icon are extras: together they get a fixed time budget,
+// so a site that never sends them still returns its title and comment.
+const within = (promise, ms) => Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(undefined), Math.max(ms, 0)).unref())]);
+async function fetchFromAddress(address, { budget = 9000 } = {}) {
   const notes = [];
+  let deadline = Infinity;
   const page = await getBytes(address, { accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', max: 512 * 1024 });
   const html = page.body.toString('utf8');
   const host = new URL(page.url).hostname;
+  deadline = Date.now() + budget;
   let manifest = null;
   for (const tag of html.match(/<link\b[^>]*>/gi) || []) {
     const a = attrs(tag);
     if (/\bmanifest\b/i.test(a.rel || '') && a.href) {
-      try { const m = await getBytes(new URL(a.href, page.url).toString(), { max: 128 * 1024, timeout: 4000, accept: 'application/manifest+json,application/json,*/*;q=0.5' }); manifest = JSON.parse(m.body.toString('utf8')); } catch { /* no usable manifest */ }
+      try { const m = await within(getBytes(new URL(a.href, page.url).toString(), { max: 128 * 1024, timeout: 4000, accept: 'application/manifest+json,application/json,*/*;q=0.5' }), Math.min(4000, deadline - Date.now())); if (m) manifest = JSON.parse(m.body.toString('utf8')); } catch { /* no usable manifest */ }
       break;
     }
   }
@@ -137,20 +142,25 @@ async function fetchFromAddress(address) {
   let desc = manifest && manifest.description;
   if (!desc) for (const tag of html.match(/<meta\b[^>]*>/gi) || []) { const a = attrs(tag); if (/^(description|og:description)$/i.test(a.name || a.property || '') && a.content) { desc = a.content; break; } }
   if (desc && !loginish) comment = clean(desc, 'comment');
-  // the first candidate that really is an image wins (biggest first)
-  let icon = null;
-  for (const c of iconCandidates(html, page.url, manifest).slice(0, 4)) {
-    try {
-      const r = await getBytes(c.url, { max: 1024 * 1024, timeout: 5000, accept: 'image/*,*/*;q=0.5' });
-      if (r.status !== 200 || r.truncated) continue;
-      const type = sniffImage(r.body, r.type);
-      if (!type) continue;
-      const size = type === 'image/png' ? pngWidth(r.body) || c.size : c.size;
-      icon = { dataUrl: `data:${type};base64,${r.body.toString('base64')}`, type, size, source: c.source };
-      break;
-    } catch { /* try the next candidate */ }
+  // the candidates are tried together and the first one (biggest first) that really is an image wins
+  let icon = null, slow = false;
+  const tryIcon = async (c) => {
+    const r = await getBytes(c.url, { max: 1024 * 1024, timeout: 5000, accept: 'image/*,*/*;q=0.5' });
+    if (r.status !== 200 || r.truncated) return null;
+    const type = sniffImage(r.body, r.type);
+    if (!type) return null;
+    const size = type === 'image/png' ? pngWidth(r.body) || c.size : c.size;
+    return { dataUrl: `data:${type};base64,${r.body.toString('base64')}`, type, size, source: c.source };
+  };
+  const tries = iconCandidates(html, page.url, manifest).slice(0, 4).map((c) => tryIcon(c).catch(() => null));
+  const settled = await within(Promise.all(tries), deadline - Date.now());
+  if (settled === undefined) slow = true;
+  else icon = settled.find(Boolean) || null;
+  if (slow) {   // out of time: take the best one that already arrived, in order
+    const done = await Promise.all(tries.map((p) => within(p, 0)));
+    icon = done.find(Boolean) || null;
   }
-  if (!icon) notes.push('No usable icon was found at this address.');
+  if (!icon) notes.push(slow ? 'The icon took too long to load.' : 'No usable icon was found at this address.');
   return { title, comment, icon, notes, finalUrl: page.url };
 }
 

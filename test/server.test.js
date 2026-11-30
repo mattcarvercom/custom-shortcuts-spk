@@ -508,6 +508,20 @@ test('fetch from address: big pages and images are cut off, and redirects are ca
   await assert.rejects(() => Net.getBytes(base(site) + '/loop'), /too many redirects/);
 });
 
+test('fetch from address: an icon (or manifest) that never answers cannot cost the title and comment', async (t) => {
+  const site = await listen((req, res) => {
+    if (req.url === '/') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<title>Wiki</title><meta name="description" content="Team notes"><link rel="manifest" href="/m.json"><link rel="icon" href="/hang1.png" sizes="64x64"><link rel="apple-touch-icon" href="/hang2.png">'); }
+    // everything else hangs: the page promised an icon and a manifest, then never sends them
+  });
+  t.after(() => { site.closeAllConnections(); site.close(); });
+  const t0 = Date.now();
+  const r = await Net.fetchFromAddress(base(site) + '/', { budget: 1500 });
+  assert.ok(Date.now() - t0 < 4000, 'gives up on the slow parts within the budget');
+  assert.equal(r.title, 'Wiki'); assert.equal(r.comment, 'Team notes');
+  assert.equal(r.icon, null);
+  assert.ok(r.notes.some(n => /icon/i.test(n)), 'says why there is no icon');
+});
+
 test('reverse proxy rules are read through DSM as the administrator; failures say so', async (t) => {
   const { call, dsm } = await setup(t);
   dsm.proxy = [
