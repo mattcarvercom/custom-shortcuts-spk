@@ -6,6 +6,7 @@ const { createApp } = require(R + '/server.js');
 const SESS = { adm: { token: 'tok-adm', user: 'boss', is_admin: true }, usr: { token: 'tok-usr', user: 'pleb', is_admin: false } };
 const PROXY = [];
 const importFrom = async (pg, file) => { await pg.click('#import'); const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('#importFileBtn')]); await fc.setFiles(file); };
+const until = async (f) => { for (let i = 0; i < 60 && !f(); i++) await new Promise(r => setTimeout(r, 100)); };
 const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes].find(n => n.nodeType === 3).textContent);
 (async () => {
   const dsm = http.createServer((q, s) => { const m = /id=([^;]+)/.exec(q.headers.cookie || ''); const x = m && SESS[m[1]]; const ok = x && q.headers['x-syno-token'] === x.token;
@@ -72,7 +73,7 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   await p.fill('#fTitle', 'x<y'); assert.match(await p.locator('#eTitle').innerText(), /cannot contain/); assert.equal(await p.isDisabled('#save'), true);
   await p.click('#cancel');
   // count and filter
-  assert.equal(await p.locator('#count').innerText(), '1 shortcut');
+  assert.equal(await p.locator('#count').innerText(), '1 shortcut total');
   await p.fill('#filter', 'zzz'); assert.equal(await p.locator('#nomatch').isVisible(), true);
   await p.fill('#filter', 'GITEA'); assert.equal(await p.locator('.item').count(), 1); await p.fill('#filter', '');
   // export, delete, import back
@@ -127,11 +128,11 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   for (const [i, needle] of [['copy'], ['nas.lan']].map((n, k) => [k, n[0]])) { await p.locator('.item', { hasText: needle }).first().locator('button[aria-label="Delete"]').click(); await p.waitForFunction((n) => document.querySelectorAll('.item').length === n, 2 - i); }
   // settings: the marker is only in the menu config, the global switch empties it, nothing is lost
   await p.click('#settings'); await p.check('#sMark');
-  await p.waitForFunction(() => /Setting saved/.test(document.getElementById('status').innerText));
+  await until(() => (Object.values(cfg()['.url'] || {})[0] || {}).title === 'Gitea Git *');
   assert.equal(Object.values(cfg()['.url'])[0].title, 'Gitea Git *'); assert.equal(await nameOf(p), 'Gitea Git');
   await p.uncheck('#sMark'); await p.uncheck('#sEnabled');
   await p.waitForFunction(() => document.getElementById('sEnabled').checked === false);
-  await p.waitForFunction(() => /Setting saved/.test(document.getElementById('status').innerText));
+  await until(() => cfg()['.url'] === undefined);
   assert.equal(cfg()['.url'], undefined); assert.equal(await p.locator('.item').count(), 1);
   await p.check('#sEnabled'); await p.click('#settingsClose'); await p.waitForFunction(() => document.getElementById('settingsDlg').open === false);
   assert.equal(Object.keys(cfg()['.url']).length, 1);

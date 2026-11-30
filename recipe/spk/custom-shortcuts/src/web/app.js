@@ -69,7 +69,7 @@
   };
   // after a stored change: refresh the list and the "not in the menu yet" notice
   function afterChange(done) {
-    return load().then(refreshPending).then(function () { say(done); });
+    return load().then(refreshPending).then(function () { if (done) say(done); });
   }
 
   var CONTROLS = ['add', 'import', 'settings', 'filter', 'selAll'];
@@ -113,7 +113,7 @@
     var total = state.items.length, needle = $('filter').value.trim().toLowerCase();
     shownItems = state.items.filter(function (it) { return !needle || (it.title + '\n' + it.url + '\n' + it.comment).toLowerCase().indexOf(needle) !== -1; });
     var hiddenCount = state.items.filter(function (it) { return it.hidden; }).length;
-    $('count').textContent = total === 0 ? '' : (needle ? shownItems.length + ' of ' + total : String(total)) + (total === 1 ? ' shortcut' : ' shortcuts') + (hiddenCount ? ' · ' + hiddenCount + ' hidden' : '');
+    $('count').textContent = total === 0 ? '' : (needle ? shownItems.length + ' of ' + total + (total === 1 ? ' shortcut' : ' shortcuts') : total + (total === 1 ? ' shortcut total' : ' shortcuts total')) + (hiddenCount ? ' · ' + hiddenCount + ' hidden' : '');
     shownItems.forEach(function (it) { ul.appendChild(row(it)); });
     $('empty').hidden = total > 0;
     $('nomatch').hidden = total === 0 || shownItems.length > 0;
@@ -220,7 +220,7 @@
   // ---- show / hide ----------------------------------------------------------------------------------------------------
   function setHidden(ids, hidden) {
     var call = ids.length === 1 ? api('PATCH', 'shortcuts/' + ids[0], { hidden: hidden }) : api('POST', 'visibility', { hidden: hidden, ids: ids });
-    return call.then(function () { return afterChange(hidden ? 'Hidden from the menu.' : 'Back in the menu.'); }).catch(function (e) { say(e.message, true); });
+    return call.then(function () { return afterChange(); }).catch(function (e) { say(e.message, true); });
   }
   $('selHide').onclick = function () { setHidden(selectedIds(), true); };
   $('selShow').onclick = function () { setHidden(selectedIds(), false); };
@@ -234,7 +234,7 @@
   Object.keys(SETTING_BOXES).forEach(function (k) {
     $(SETTING_BOXES[k]).onchange = function () {
       var body = {}; body[k] = this.checked;
-      api('PUT', 'settings', body).then(function (s) { state.settings = s; return afterChange('Setting saved.'); }).catch(function (e) { say(e.message, true); return loadSettings(); });
+      api('PUT', 'settings', body).then(function (s) { state.settings = s; return afterChange(); }).catch(function (e) { say(e.message, true); return loadSettings(); });
     };
   });
 
@@ -369,7 +369,7 @@
     if (state.iconTouched) body.icons = state.icons;
     $('save').disabled = true;
     var req = state.editing ? api('PUT', 'shortcuts/' + state.editing.id, body) : api('POST', 'shortcuts', body);
-    req.then(function () { $('editor').close(); return afterChange('Saved.'); })
+    req.then(function () { $('editor').close(); return afterChange(); })
       .catch(function (e) {
         // a 502 means the shortcut was stored but DSM would not update who can see it: show it, the list is current
         if (e.status === 502) { $('editor').close(); say(e.message + '. The shortcut is saved; reopen this window to retry.', true); return load(); }
@@ -379,7 +379,7 @@
   };
   function remove(it) {
     if (!window.confirm('Delete the shortcut "' + it.title + '"?')) return;
-    api('DELETE', 'shortcuts/' + it.id).then(function () { return afterChange('Deleted.'); }).catch(function (e) { say(e.message, true); });
+    api('DELETE', 'shortcuts/' + it.id).then(function () { return afterChange(); }).catch(function (e) { say(e.message, true); });
   }
 
   $('filter').oninput = render;
