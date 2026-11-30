@@ -76,7 +76,7 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   await p.fill('#filter', 'zzz'); assert.equal(await p.locator('#nomatch').isVisible(), true);
   await p.fill('#filter', 'GITEA'); assert.equal(await p.locator('.item').count(), 1); await p.fill('#filter', '');
   // export, delete, import back
-  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.item button[aria-label^="Export"]')]);
+  const [dl] = await Promise.all([p.waitForEvent('download'), (async () => { await p.locator('.item input.pick').first().check(); await p.click('#selExport'); await p.click('#exportAsIs'); })()]);
   const exported = path.join(dir, 'export.json'); await dl.saveAs(exported);
   assert.equal(JSON.parse(fs.readFileSync(exported)).shortcuts.length, 1);
   await p.click('.item button[aria-label="Delete"]'); await p.waitForSelector('#empty:not([hidden])');
@@ -91,10 +91,10 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   assert.match(await p.locator('#preview2').innerText(), /Skipped \(1\)[\s\S]*already exists/); assert.equal(await p.isDisabled('#importGo'), true);
   await p.click('#importCancel');
   // hide / show: the row dims, the menu config loses it, the list keeps it
-  await p.click('.item button.vis'); await p.waitForSelector('.item.hidden');
-  assert.equal(cfg()['.url'], undefined); assert.equal(await p.locator('.item button.vis[aria-pressed=true]').count(), 1);
+  await p.locator('.item input.pick').first().check(); await p.click('#selHide'); await p.waitForSelector('.item.hidden');
+  assert.equal(cfg()['.url'], undefined); assert.equal(await p.locator('.item .badge:has-text("Hidden")').count(), 1);
   assert.match(await p.locator('#count').innerText(), /1 hidden/);
-  await p.click('.item button.vis'); await p.waitForSelector('.item:not(.hidden)');
+  await p.click('#selShow'); await p.waitForSelector('.item:not(.hidden)'); await p.uncheck('#selAll');
   assert.equal(Object.keys(cfg()['.url']).length, 1);
   // clone: the form opens with a copy (title + ' copy', same address selected for replacing), icons carried over
   await p.click('.item button[aria-label^="Clone"]'); await p.waitForFunction(() => document.getElementById('fTitle').value === 'Gitea Git copy'); assert.equal(await p.inputValue('#fTitle'), 'Gitea Git copy');
@@ -106,16 +106,17 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   const clones = Object.entries(cfg()['.url']).filter(([, v]) => v.title === 'Gitea Git copy'); assert.equal(clones.length, 1);
   assert.match(clones[0][1].icon, /images\/s\d+_\{0\}\.png/, 'the clone has its own icons, not the fallback');
   // one shortcut exported on its own, without the host: the file carries a template for the importer
-  assert.equal(await p.locator('#selbar').isVisible(), false, 'no selection bar until something is selected');
+  assert.equal(await p.locator('#bulk').isVisible(), false, 'no bulk buttons until something is selected');
   await p.locator('.item', { hasText: 'Gitea Git copy' }).locator('input.pick').check();
-  assert.equal(await p.locator('#selbar').isVisible(), false, 'one selected is not a bulk action');
+  await p.waitForSelector('#bulk:not([hidden])'); assert.equal(await p.innerText('#selCount'), '1 selected');
   await p.locator('.item input.pick').first().check();
-  await p.waitForSelector('#selbar:not([hidden])'); assert.equal(await p.innerText('#selCount'), '2 selected');
-  await p.check('#selNoHost');
-  const [dlSel] = await Promise.all([p.waitForEvent('download'), p.click('#selExport')]);
+  assert.equal(await p.innerText('#selCount'), '2 selected'); assert.equal(await p.isChecked('#selAll'), true, 'everything is selected');
+  const [dlSel] = await Promise.all([p.waitForEvent('download'), (async () => { await p.click('#selExport'); await p.click('#exportNoHost'); })()]);
   const selFile = path.join(dir, 'sel.json'); await dlSel.saveAs(selFile);
   const sel = JSON.parse(fs.readFileSync(selFile)); assert.equal(sel.shortcuts.length, 2); assert.ok(sel.shortcuts.every(s => s.url === undefined && s.urlTemplate === 'https://{host}/'));
-  await p.click('#selClear'); assert.equal(await p.locator('#selbar').isVisible(), false);
+  const [dlAs] = await Promise.all([p.waitForEvent('download'), (async () => { await p.click('#selExport'); await p.click('#exportAsIs'); })()]);
+  const asFile = path.join(dir, 'as.json'); await dlAs.saveAs(asFile); assert.ok(JSON.parse(fs.readFileSync(asFile)).shortcuts.every(s => s.url && !s.urlTemplate));
+  await p.uncheck('#selAll'); assert.equal(await p.locator('#bulk').isVisible(), false); assert.equal(await p.innerText('#selCount'), '');
   // a templated file asks for the host once, fills it in and previews before anything changes
   await importFrom(p, selFile); await p.waitForSelector('#hostRow:not([hidden])');
   assert.equal(await p.isDisabled('#importGo'), true); await p.fill('#importHost', 'nas.lan');
@@ -191,9 +192,9 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
     const count = await f.locator('.item').count();
     await f.locator('#pendingText').filter({ hasText: `${count} change${count === 1 ? '' : 's'} not in the DSM menu yet` }).waitFor();
     // a faithful dirty tracker: hiding a shortcut the menu never showed removes one change, showing it again brings it back
-    await f.locator('.item:not(.hidden) button.vis').first().click();
+    await f.locator('.item input.pick').first().check(); await f.locator('#selHide').click();
     await f.locator('#pendingText').filter({ hasText: `${count - 1} change${count - 1 === 1 ? '' : 's'} not in` }).waitFor();
-    await f.locator('.item.hidden button.vis').first().click();
+    await f.locator('#selShow').click();
     await f.locator('#pendingText').filter({ hasText: `${count} change${count === 1 ? '' : 's'} not in` }).waitFor();
     assert.equal(await host.evaluate(() => window.asked), 0, 'saving never restarts the package');
     assert.equal(await host.evaluate(() => window.pend), count, 'the DSM window is told how many changes are pending');

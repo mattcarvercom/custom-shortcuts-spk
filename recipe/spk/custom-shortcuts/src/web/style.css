@@ -52,7 +52,6 @@ legend { font-weight:600; padding:0 4px; }
 input[aria-invalid=true] { border-color:var(--danger, #c0392b); }
 button:disabled { opacity:.5; cursor:not-allowed; }
 
-.selbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:6px 20px; background:var(--card); border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
 label.inline { flex-direction:row; align-items:center; gap:6px; font-weight:400; }
 label.inline input { padding:0; }
 .item.hidden { opacity:.62; }
@@ -95,8 +94,6 @@ button.iconbtn { padding:6px; } .item .btns button { padding:5px; border-color:t
 .menu button:hover { background:var(--card); }
 .menu small { color:var(--muted); font-size:12px; font-weight:400; }
 .selall { margin:0; } .selall input { width:16px; height:16px; margin:0; padding:0; }
-.selbar { padding:6px 20px; } .selbar button { padding:4px 10px; }
-#selCount { font-weight:600; }
 .item { transition:opacity .15s; } .item.hidden { opacity:.5; } .item.hidden .btns { opacity:1; }
 .item.hidden .btns .vis { color:var(--accent); }
 .item .btns { flex-wrap:nowrap; gap:2px; }
@@ -136,3 +133,7 @@ input[type=text], input[type=search], input[type=url], input:not([type]) { curso
 /* the pending notice and its button share the warm color, so it reads as "something to do", not as another primary action */
 .pending button.primary { background:#b45309; border-color:#b45309; color:#fff; }
 .pending button.primary:hover:not(:disabled) { background:#c2610c; border-color:#c2610c; }
+
+.toolbar { gap:10px; } .toolbar .bulk { display:flex; gap:6px; } .toolbar .bulk button { padding:4px 10px; }
+.selcount { font-weight:600; white-space:nowrap; }
+.menu.left { left:0; right:auto; }

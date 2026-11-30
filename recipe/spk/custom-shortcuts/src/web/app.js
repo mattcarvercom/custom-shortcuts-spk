@@ -87,10 +87,10 @@
   }
   function selectedIds() { return state.items.filter(function (it) { return state.selected[it.id]; }).map(function (it) { return it.id; }); }
   var shownItems = [];
-  // the selection bar only exists while it is useful: two or more shortcuts picked
+  // the selection controls sit in the toolbar and only appear while something is selected
   function renderSelection() {
-    var ids = selectedIds(); $('selbar').hidden = ids.length < 2;
-    $('selCount').textContent = ids.length + ' selected';
+    var ids = selectedIds(); $('bulk').hidden = ids.length === 0;
+    $('selCount').textContent = ids.length ? ids.length + ' selected' : '';
     var all = shownItems.length > 0 && shownItems.every(function (it) { return state.selected[it.id]; });
     $('selAll').checked = all; $('selAll').indeterminate = !all && shownItems.some(function (it) { return state.selected[it.id]; });
   }
@@ -101,14 +101,11 @@
     pick.onchange = function () { if (pick.checked) state.selected[it.id] = true; else delete state.selected[it.id]; renderSelection(); };
     var everyone = it.audience === 'everyone';
     var meta = (it.comment ? it.comment + ' · ' : '') + it.url;
-    var vis = iconButton(it.hidden ? 'visibility_off' : 'visibility', it.hidden ? 'Hidden from the menu. Click to show it.' : 'Shown in the menu. Click to hide it.', function () { setHidden([it.id], !it.hidden); }, 'vis');
-    vis.setAttribute('aria-pressed', it.hidden ? 'true' : 'false');
     return h('li', { 'class': 'item' + (it.hidden ? ' hidden' : '') }, pick, cover,
-      h('div', { 'class': 'text' }, h('div', { 'class': 'name' }, document.createTextNode(it.title), h('span', { 'class': 'badge' + (everyone ? ' everyone' : ''), text: everyone ? 'Everyone' : 'Administrators', title: everyone ? 'Every DSM user sees this in the menu.' : 'Only DSM administrators see this in the menu.' })), h('div', { 'class': 'meta', text: meta })),
-      h('div', { 'class': 'btns' }, vis,
+      h('div', { 'class': 'text' }, h('div', { 'class': 'name' }, document.createTextNode(it.title), h('span', { 'class': 'badge' + (everyone ? ' everyone' : ''), text: everyone ? 'Everyone' : 'Administrators', title: everyone ? 'Every DSM user sees this in the menu.' : 'Only DSM administrators see this in the menu.' }), it.hidden ? h('span', { 'class': 'badge', text: 'Hidden', title: 'Not in the DSM menu. Select it and use Show to bring it back.' }) : null), h('div', { 'class': 'meta', text: meta })),
+      h('div', { 'class': 'btns' },
         iconButton('edit', 'Edit', function () { openEditor(it); }),
         iconButton('copy', 'Clone: start a new shortcut from a copy of this one', function () { openClone(it); }),
-        iconButton('download', 'Export just this shortcut, with its icon, to a file', function () { exportIds([it.id], false); }),
         iconButton('delete', 'Delete', function () { remove(it); }, 'danger')));
   }
   function render() {
@@ -227,7 +224,6 @@
   }
   $('selHide').onclick = function () { setHidden(selectedIds(), true); };
   $('selShow').onclick = function () { setHidden(selectedIds(), false); };
-  $('selClear').onclick = function () { state.selected = {}; render(); };
 
   // ---- settings -------------------------------------------------------------------------------------------------------
   var SETTING_BOXES = { enabled: 'sEnabled', mark: 'sMark' };
@@ -408,7 +404,9 @@
       download(data, name);
     }).catch(function (e) { say(e.message, true); });
   }
-  $('selExport').onclick = function () { exportIds(selectedIds(), $('selNoHost').checked); };
+  $('selExport').onclick = function (ev) { ev.stopPropagation(); var open = $('exportMenu').hidden; closeMenus(); toggleMenu('exportMenu', 'selExport', open); };
+  $('exportAsIs').onclick = function () { closeMenus(); exportIds(selectedIds(), false); };
+  $('exportNoHost').onclick = function () { closeMenus(); exportIds(selectedIds(), true); };
 
   // ---- import: choose a file, choose what to do with shortcuts that exist, see the result, then apply -------------
   function importFileReady(file) {
@@ -458,12 +456,14 @@
     }).catch(function (e) { if (seq !== previewSeq) return; box.textContent = ''; $('importError').hidden = false; $('importError').textContent = e.message; $('importGo').disabled = true; });
   }
   // Import opens a small menu: from a file, or from DSM's reverse proxy rules
-  function menu(open) { $('importMenu').hidden = !open; $('import').setAttribute('aria-expanded', open ? 'true' : 'false'); }
-  $('import').onclick = function (ev) { ev.stopPropagation(); menu($('importMenu').hidden); };
-  document.addEventListener('click', function () { menu(false); });
-  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') menu(false); });
-  $('importFileBtn').onclick = function () { menu(false); $('importFile').click(); };
-  $('importProxyBtn').onclick = function () { menu(false); openProxyImport(); };
+  var MENUS = [['importMenu', 'import'], ['exportMenu', 'selExport']];
+  function toggleMenu(menuId, buttonId, open) { $(menuId).hidden = !open; $(buttonId).setAttribute('aria-expanded', open ? 'true' : 'false'); }
+  function closeMenus() { MENUS.forEach(function (m) { toggleMenu(m[0], m[1], false); }); }
+  $('import').onclick = function (ev) { ev.stopPropagation(); var open = $('importMenu').hidden; closeMenus(); toggleMenu('importMenu', 'import', open); };
+  document.addEventListener('click', closeMenus);
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeMenus(); });
+  $('importFileBtn').onclick = function () { closeMenus(); $('importFile').click(); };
+  $('importProxyBtn').onclick = function () { closeMenus(); openProxyImport(); };
   $('importFile').onchange = function () {
     var f = this.files[0]; this.value = '';
     if (!f) return;

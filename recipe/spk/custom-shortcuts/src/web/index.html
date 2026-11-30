@@ -38,16 +38,20 @@
 </header>
 <p id="hint" class="hint intro">Each shortcut appears in the DSM main menu for the people you choose: administrators only, or everyone. Drag one from the main menu to the desktop to pin it there.</p>
 <div class="toolbar">
-  <label class="inline selall" title="Select every shortcut shown"><input type="checkbox" id="selAll" disabled aria-label="Select all shortcuts"></label>
+  <label class="inline selall" title="Select or clear every shortcut shown"><input type="checkbox" id="selAll" disabled aria-label="Select all shortcuts"></label>
+  <span id="selCount" class="selcount" aria-live="polite"></span>
+  <span id="bulk" class="bulk" hidden>
+    <button id="selShow" type="button" title="Put the selected shortcuts back in the menu."><svg class="ic" aria-hidden="true"><use href="#i-visibility"/></svg>Show</button>
+    <button id="selHide" type="button" title="Take the selected shortcuts out of the menu without deleting them."><svg class="ic" aria-hidden="true"><use href="#i-visibility_off"/></svg>Hide</button>
+    <span class="menuwrap">
+      <button id="selExport" type="button" aria-haspopup="menu" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Export<svg class="ic" aria-hidden="true"><use href="#i-drop"/></svg></button>
+      <div id="exportMenu" class="menu left" role="menu" hidden>
+        <button type="button" role="menuitem" id="exportAsIs">As is<small>Full addresses, exactly as they are now.</small></button>
+        <button type="button" role="menuitem" id="exportNoHost">Without host names<small>Keeps the path and port. Whoever imports it types their own host name once.</small></button>
+      </div>
+    </span>
+  </span>
   <input id="filter" type="search" placeholder="Filter by title, address or comment" aria-label="Filter shortcuts" disabled>
-</div>
-<div id="selbar" class="selbar" hidden>
-  <span id="selCount"></span>
-  <button id="selShow" type="button"><svg class="ic" aria-hidden="true"><use href="#i-visibility"/></svg>Show</button>
-  <button id="selHide" type="button"><svg class="ic" aria-hidden="true"><use href="#i-visibility_off"/></svg>Hide</button>
-  <button id="selExport" type="button"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Export</button>
-  <label class="inline"><input type="checkbox" id="selNoHost"> Leave host name out <span class="help" tabindex="0" role="note" aria-label="The exported file keeps the path and port but not the host name, so whoever imports it types their own host once." data-tip="The exported file keeps the path and port but not the host name, so whoever imports it types their own host once.">?</span></label>
-  <button id="selClear" type="button" class="iconbtn" title="Clear selection" aria-label="Clear selection"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
 </div>
 <main>
   <ul id="list" class="list"></ul>
