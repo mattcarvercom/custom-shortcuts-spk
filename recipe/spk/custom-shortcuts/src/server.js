@@ -119,6 +119,11 @@ function createApp(opts) {
     for (const f of fs.readdirSync(imagesDir)) if (/^s\d+_\d+\.png$/.test(f) && !wanted.has(f)) fs.rmSync(path.join(imagesDir, f), { force: true });
     const cfg = Object.keys(urls).length ? { ...base, '.url': urls } : base;
     writeAtomic(path.join(opts.uiDir, 'config'), JSON.stringify(cfg, null, 2) + '\n');
+    // who may see each shown shortcut, for the package's start script (rules.js), which restores DSM's privilege rules
+    // after a reinstall that kept the data; it runs as root and must not open the database itself
+    const rules = {};
+    for (const r of q.list.all()) if (urls[PREFIX + r.id]) rules[r.id] = r.audience;
+    writeAtomic(path.join(path.dirname(opts.db), 'rules.json'), JSON.stringify(rules) + '\n');
   }
 
   // ---- validation -------------------------------------------------------------------------------------------

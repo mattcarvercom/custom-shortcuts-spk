@@ -25,6 +25,15 @@ service_prestart () {
         SERVICE_COMMAND="/bin/false"
         return 1
     fi
+    # DSM only shows a shortcut when a privilege rule allows it. If the data was kept across a reinstall the rules are
+    # gone, so put them back (only differences are sent; a failure must never stop the service from starting)
+    "${NODE_BIN}" "${CS_HOME}/rules.js" sync "${SYNOPKG_PKGVAR}/rules.json" || true
     # nginx workers run as another user: let them reach the socket (every /api call still needs a DSM administrator)
     umask 000
+}
+
+# Uninstalling removes the menu entries; remove the privilege rules DSM holds for them too, so nothing is left behind.
+# (Whether the saved shortcuts are kept or erased is the user's choice in the uninstall wizard.)
+service_preuninst () {
+    "${NODE_BIN}" "${CS_HOME}/rules.js" clear || true
 }
