@@ -62,8 +62,8 @@
     applyMenu().then(function (ok) {
       enable(true);
       return load().then(refreshPending).catch(function () {}).then(function () {
-        if (ok) { say('The menu is updated. Reload the DSM page to see it in the main menu.'); }
-        else { say('The menu could not be updated automatically: restart Custom Shortcuts in Package Center, then reload the DSM page.', true); }
+        if (ok) { say('Menu updated. Reload DSM to see it.'); }
+        else { say('Could not update the menu automatically. Restart Custom Shortcuts in Package Center, then reload DSM.', true); }
       });
     });
   };
@@ -186,6 +186,8 @@
   };
 
   // ---- fetch title, comment and icon from the address (one button press, suggestions only) -------------------
+  // fetched text is cut to the field's limit (on a word where possible) so "Use selected" can never overflow it
+  function clip(text, max) { var t = String(text).trim(); if (t.length <= max) return t; t = t.slice(0, max - 1); var sp = t.lastIndexOf(' '); if (sp > max * 0.6) t = t.slice(0, sp); return t.trimEnd() + '…'; }
   var suggestion = null;
   function fetchMessage(t, isErr) { $('fetchMsg').hidden = !t; $('fetchMsg').textContent = t || ''; $('fetchMsg').className = 'hint small' + (isErr ? ' error' : ''); }
   $('fetchBtn').onclick = function () {
@@ -213,8 +215,8 @@
   $('fetchDismiss').onclick = function () { $('fetchBox').hidden = true; suggestion = null; };
   $('fetchApply').onclick = function () {
     if (!suggestion) return;
-    if ($('useTitle').checked && suggestion.title) { $('fTitle').value = suggestion.title; $('fTitle').dataset.touched = '1'; syncLetter(); }
-    if ($('useComment').checked && suggestion.comment) { $('fComment').value = suggestion.comment; }
+    if ($('useTitle').checked && suggestion.title) { $('fTitle').value = clip(suggestion.title, Rules.LIMITS.title); $('fTitle').dataset.touched = '1'; syncLetter(); }
+    if ($('useComment').checked && suggestion.comment) { $('fComment').value = clip(suggestion.comment, Rules.LIMITS.comment); }
     if ($('useIcon').checked && suggestion.icon) { setIcons(suggestion.icon.master, suggestion.icon.size); }
     $('fetchBox').hidden = true; suggestion = null; fetchMessage(''); validateForm(false);
   };
@@ -282,8 +284,8 @@
     var p = $('preview').getContext('2d'); p.clearRect(0, 0, 64, 64); p.drawImage(master, 0, 0, 64, 64);
     // a source smaller than the biggest menu icon is stretched: say so instead of silently making it soft
     $('iconNote').textContent = sourceSize && sourceSize < 256
-      ? 'This image is only ' + sourceSize + ' pixels wide, so the largest menu icons will look soft. A bigger image looks better.'
-      : 'Square images work best. They are resized in your browser.';
+      ? 'Only ' + sourceSize + ' px wide: large icons will look soft.'
+      : 'Square images work best.';
   }
   // the tile shows the chosen character, or the first letter of the title when none is chosen
   // the letter box shows what the tile will use: it follows the title's first letter until the person types their own
@@ -314,7 +316,7 @@
     var items = (ev.clipboardData && ev.clipboardData.items) || [], file = null;
     for (var i = 0; i < items.length; i++) if (items[i].kind === 'file' && /^image\//.test(items[i].type)) { file = items[i].getAsFile(); break; }
     if (file) { ev.preventDefault(); useImageBlob(file); }
-    else if (strict) { ev.preventDefault(); formError('The clipboard has no image. Copy an image first (for example Copy Image in a browser).'); }
+    else if (strict) { ev.preventDefault(); formError('The clipboard has no image.'); }
   }
   $('pasteZone').addEventListener('paste', function (ev) { fromClipboard(ev, true); });
   $('editor').addEventListener('paste', function (ev) { if (ev.target && /^(INPUT|TEXTAREA)$/.test(ev.target.tagName)) return; fromClipboard(ev, false); });
@@ -366,7 +368,7 @@
     $('fTitle').value = it ? it.title : from ? from.title + ' copy' : ''; $('fComment').value = src ? src.comment : ''; $('fUrl').value = src ? src.url : '';
     $('fAudience').value = src ? src.audience : 'admins';
     syncLetter(); paintPreview(src && src.icon);
-    $('iconNote').textContent = it ? 'Leave the icon as it is, or choose a new one.' : from ? 'The icon is copied. Choose another if you like.' : 'Square images work best. They are resized in your browser. Without a choice, a letter tile is used.';
+    $('iconNote').textContent = it ? 'Keep the icon, or choose a new one.' : from ? 'Icon copied.' : 'Square images work best. Default: a letter tile.';
     $('editor').showModal(); validateForm(false);
     if (from) { $('fUrl').focus(); $('fUrl').select(); } else { $('fTitle').focus(); }
   }
@@ -516,7 +518,7 @@
     return load().then(loadSettings).then(refreshPending).then(function () {
       // re-apply who may see each shortcut: heals any rule DSM lost, costs two quick calls
       return api('POST', 'sync').then(function () {
-        if (notice === 'applied') { say('The menu is updated. Reload the DSM page to see it in the main menu.'); }
+        if (notice === 'applied') { say('Menu updated. Reload DSM to see it.'); }
       }).catch(function (e) { say('Could not update who can see the shortcuts: ' + e.message, true); });
     });
   }).catch(function (e) { say(e.status === 401 ? 'Your DSM session has expired. Reload the page.' : e.message, true); });

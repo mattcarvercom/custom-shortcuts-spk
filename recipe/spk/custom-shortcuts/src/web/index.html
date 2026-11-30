@@ -29,8 +29,8 @@
     <span class="menuwrap">
       <button id="import" disabled aria-haspopup="menu" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>Import<svg class="ic" aria-hidden="true"><use href="#i-drop"/></svg></button>
       <div id="importMenu" class="menu" role="menu" hidden>
-        <button type="button" role="menuitem" id="importFileBtn">From a file…<small>A file made with Export. You see what would change first.</small></button>
-        <button type="button" role="menuitem" id="importProxyBtn">From DSM reverse proxy…<small>Turn the services your reverse proxy already publishes into shortcuts.</small></button>
+        <button type="button" role="menuitem" id="importFileBtn">From a file…<small>A file made with Export.</small></button>
+        <button type="button" role="menuitem" id="importProxyBtn">From DSM reverse proxy…<small>Your reverse proxy rules.</small></button>
       </div>
     </span>
     <button id="settings" class="iconbtn" disabled title="Settings" aria-label="Settings"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg></button>
@@ -41,13 +41,13 @@
   <label class="inline selall" title="Select or clear every shortcut shown"><input type="checkbox" id="selAll" disabled aria-label="Select all shortcuts"></label>
   <span id="selCount" class="selcount" aria-live="polite"></span>
   <span id="bulk" class="bulk" hidden>
-    <button id="selShow" type="button" title="Put the selected shortcuts back in the menu."><svg class="ic" aria-hidden="true"><use href="#i-visibility"/></svg>Show</button>
-    <button id="selHide" type="button" title="Take the selected shortcuts out of the menu without deleting them."><svg class="ic" aria-hidden="true"><use href="#i-visibility_off"/></svg>Hide</button>
+    <button id="selShow" type="button" title="Show the selected shortcuts in the menu."><svg class="ic" aria-hidden="true"><use href="#i-visibility"/></svg>Show</button>
+    <button id="selHide" type="button" title="Take the selected shortcuts out of the menu."><svg class="ic" aria-hidden="true"><use href="#i-visibility_off"/></svg>Hide</button>
     <span class="menuwrap">
       <button id="selExport" type="button" aria-haspopup="menu" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Export<svg class="ic" aria-hidden="true"><use href="#i-drop"/></svg></button>
       <div id="exportMenu" class="menu left" role="menu" hidden>
-        <button type="button" role="menuitem" id="exportAsIs">As is<small>Full addresses, exactly as they are now.</small></button>
-        <button type="button" role="menuitem" id="exportNoHost">Without host names<small>Keeps the path and port. Whoever imports it types their own host name once.</small></button>
+        <button type="button" role="menuitem" id="exportAsIs">As is<small>Full addresses.</small></button>
+        <button type="button" role="menuitem" id="exportNoHost">Without host names<small>Path and port only; the importer adds the host.</small></button>
       </div>
     </span>
   </span>
@@ -62,8 +62,8 @@
 <dialog id="editor">
   <form id="form" method="dialog" autocomplete="off">
     <h2 id="editorTitle">Add shortcut</h2>
-    <label><span class="lab">Title <span class="help" tabindex="0" role="note" aria-label="The name shown under the icon in the DSM main menu. Keep it short; up to 60 characters." data-tip="The name shown under the icon in the DSM main menu. Keep it short; up to 60 characters.">?</span></span> <input id="fTitle" aria-describedby="eTitle" maxlength="60" required><small class="fielderr" id="eTitle" role="alert" hidden></small></label>
-    <label><span class="lab">Address <span class="help" tabindex="0" role="note" aria-label="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://." data-tip="The web address opened in a new browser tab when someone clicks the shortcut. It must start with http:// or https://.">?</span></span> <span class="inrow"><input id="fUrl" aria-describedby="eUrl" type="url" placeholder="https://app.example.com/" required><button type="button" id="fetchBtn" class="iconbtn" title="Look up this address: the NAS reads the page once and suggests a title, a comment and an icon. Nothing is saved until you choose what to use." aria-label="Look up title, comment and icon from this address"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg></button></span><small class="fielderr" id="eUrl" role="alert" hidden></small><small class="warn" id="wUrl" hidden></small></label>
+    <label><span class="lab">Title <span class="help" tabindex="0" role="note" aria-label="Shown under the icon in the DSM menu. Up to 60 characters." data-tip="Shown under the icon in the DSM menu. Up to 60 characters.">?</span></span> <input id="fTitle" aria-describedby="eTitle" maxlength="60" required><small class="fielderr" id="eTitle" role="alert" hidden></small></label>
+    <label><span class="lab">Address <span class="help" tabindex="0" role="note" aria-label="Opened in a new browser tab. Must start with http:// or https://." data-tip="Opened in a new browser tab. Must start with http:// or https://.">?</span></span> <span class="inrow"><input id="fUrl" aria-describedby="eUrl" type="url" placeholder="https://app.example.com/" required><button type="button" id="fetchBtn" class="iconbtn" title="Fetch title, comment and icon from the address" aria-label="Fetch title, comment and icon from the address"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg></button></span><small class="fielderr" id="eUrl" role="alert" hidden></small><small class="warn" id="wUrl" hidden></small></label>
     <p id="fetchMsg" class="hint small" aria-live="polite" hidden></p>
     <div id="fetchBox" class="previewBox" hidden>
       <div class="fetchpick">
@@ -76,29 +76,29 @@
       </div>
       <div class="buttons"><button type="button" id="fetchDismiss">Not now</button><button type="button" id="fetchApply" class="primary">Use selected</button></div>
     </div>
-    <label><span class="lab">Visible to <span class="help" tabindex="0" role="note" aria-label="Who sees this shortcut in the DSM main menu. Administrators only: members of the administrators group. Everyone: every DSM user. This only hides the menu entry; it does not protect the website itself." data-tip="Who sees this shortcut in the DSM main menu. Administrators only: members of the administrators group. Everyone: every DSM user. This only hides the menu entry; it does not protect the website itself.">?</span></span>
+    <label><span class="lab">Visible to <span class="help" tabindex="0" role="note" aria-label="Who sees it in the DSM menu. This only hides the entry; it does not protect the website." data-tip="Who sees it in the DSM menu. This only hides the entry; it does not protect the website.">?</span></span>
       <select id="fAudience">
         <option value="admins">Administrators only</option>
         <option value="everyone">Everyone</option>
       </select>
     </label>
     <fieldset>
-      <legend>Icon <span class="help" tabindex="0" role="note" aria-label="The picture shown in the main menu. Choose any image (it is resized in your browser and never uploaded anywhere else), or generate a colored tile with the first letter of the title." data-tip="The picture shown in the main menu. Choose any image (it is resized in your browser and never uploaded anywhere else), or generate a colored tile with the first letter of the title.">?</span></legend>
+      <legend>Icon <span class="help" tabindex="0" role="note" aria-label="Shown in the menu. Choose any image, or use a letter tile." data-tip="Shown in the menu. Choose any image, or use a letter tile.">?</span></legend>
       <div class="iconrow">
         <canvas id="preview" width="64" height="64" aria-label="Icon preview"></canvas>
         <div class="iconctl">
           <button type="button" id="pick">Choose image…</button>
           <input id="iconFile" type="file" accept="image/*" hidden>
-          <span id="pasteZone" class="paste" tabindex="0" role="button" aria-label="Paste or drop an image here" title="Click here, then press Ctrl+V (or Cmd+V) to paste an image from the clipboard. You can also drop an image file here.">Paste or drop image</span>
+          <span id="pasteZone" class="paste" tabindex="0" role="button" aria-label="Paste or drop an image here" title="Click, then press Ctrl+V to paste an image, or drop a file here.">Paste or drop image</span>
           <span class="or">or a letter tile:</span>
-          <input id="fLetter" class="letter" maxlength="2" autocomplete="off" aria-describedby="eLetter" aria-label="Letter on the tile" title="The character on the tile. Leave empty to use the first letter of the title." placeholder="?"><input id="fColor" type="color" value="#3b6fd4" aria-label="Tile color">
+          <input id="fLetter" class="letter" maxlength="2" autocomplete="off" aria-describedby="eLetter" aria-label="Letter on the tile" title="Tile character. Empty uses the first letter of the title." placeholder="?"><input id="fColor" type="color" value="#3b6fd4" aria-label="Tile color">
           <button type="button" id="tile">Use letter tile</button>
         </div>
       </div>
       <small class="fielderr" id="eLetter" role="alert" hidden></small>
-      <p class="hint small" id="iconNote">Square images work best. They are resized in your browser.</p>
+      <p class="hint small" id="iconNote">Square images work best.</p>
     </fieldset>
-    <label><span class="lab">Comment <span class="help" tabindex="0" role="note" aria-label="Your own note, for organization only (for example which server it lives on, or who it is for). It is shown only in this list and is searchable with the filter. It does not appear in the DSM main menu. Optional; up to 200 characters." data-tip="Your own note, for organization only (for example which server it lives on, or who it is for). It is shown only in this list and is searchable with the filter. It does not appear in the DSM main menu. Optional; up to 200 characters.">?</span></span> <input id="fComment" aria-describedby="eComment" maxlength="200" placeholder="Optional, only shown in this list"><small class="fielderr" id="eComment" role="alert" hidden></small></label>
+    <label><span class="lab">Comment <span class="help" tabindex="0" role="note" aria-label="Your own note, shown only in this list. Optional, up to 200 characters." data-tip="Your own note, shown only in this list. Optional, up to 200 characters.">?</span></span> <input id="fComment" aria-describedby="eComment" maxlength="200" placeholder="Optional, only shown in this list"><small class="fielderr" id="eComment" role="alert" hidden></small></label>
     <p id="formError" class="error" role="alert" hidden></p>
     <div class="buttons">
       <button type="button" id="cancel">Cancel</button>
@@ -109,11 +109,11 @@
 <dialog id="settingsDlg">
   <form method="dialog" class="settingsForm">
     <h2>Settings</h2>
-    <label class="switch"><input type="checkbox" role="switch" id="sEnabled"><span class="track" aria-hidden="true"></span><span class="swtext">Show custom shortcuts in the DSM menu<small>Turn off to take every shortcut out of the menu at once. Nothing is deleted, and each shortcut keeps its own shown or hidden setting.</small></span></label>
-    <label class="switch"><input type="checkbox" role="switch" id="sMark"><span class="track" aria-hidden="true"></span><span class="swtext">Mark custom shortcuts with an asterisk<small>Adds * to each title in the menu, so you can tell your shortcuts from DSM's own apps. The saved titles do not change.</small></span></label>
-    <p class="hint small">Changes to what is in the menu reach it when you press Update menu.</p>
+    <label class="switch"><input type="checkbox" role="switch" id="sEnabled"><span class="track" aria-hidden="true"></span><span class="swtext">Show custom shortcuts in the DSM menu<small>Turn off to hide every shortcut at once. Nothing is deleted.</small></span></label>
+    <label class="switch"><input type="checkbox" role="switch" id="sMark"><span class="track" aria-hidden="true"></span><span class="swtext">Mark custom shortcuts with an asterisk<small>Adds * to titles in the menu.</small></span></label>
+    <p class="hint small">Menu changes apply when you press Update menu.</p>
     <div class="dangerzone">
-      <div><b>Delete all shortcuts</b><small>Removes every shortcut and its icons. Export first if you want a copy. This cannot be undone.</small></div>
+      <div><b>Delete all shortcuts</b><small>Removes every shortcut and icon. Cannot be undone.</small></div>
       <button id="deleteAll" type="button" class="danger">Delete all…</button>
     </div>
     <div class="buttons"><button id="settingsClose" type="submit" class="primary">Close</button></div>
@@ -121,11 +121,11 @@
 </dialog>
 <dialog id="proxyDlg">
   <form id="proxyForm" method="dialog" class="importForm">
-    <h2>Import from DSM reverse proxy <span class="help" tabindex="0" role="note" aria-label="Reverse proxy rules are managed in DSM under Control Panel, Login Portal, Advanced, Reverse Proxy. Each rule publishes a service at its own address. This list only reads those rules; it never changes them." data-tip="Reverse proxy rules are managed in DSM under Control Panel › Login Portal › Advanced › Reverse Proxy. Each rule publishes a service at its own address. This list only reads those rules; it never changes them.">?</span></h2>
-    <p class="hint" id="proxyInfo">Pick the services you want as shortcuts. These are the rules from <b>Control Panel › Login Portal › Advanced › Reverse Proxy</b> that have no shortcut yet.</p>
+    <h2>Import from DSM reverse proxy <span class="help" tabindex="0" role="note" aria-label="Rules from Control Panel › Login Portal › Advanced › Reverse Proxy. They are only read, never changed." data-tip="Rules from Control Panel › Login Portal › Advanced › Reverse Proxy. They are only read, never changed.">?</span></h2>
+    <p class="hint" id="proxyInfo">Pick the services to add. Rules come from <b>Control Panel › Login Portal › Advanced › Reverse Proxy</b>.</p>
     <label class="inline selallrow" id="proxyAllRow"><input type="checkbox" id="proxyAll"> <span>Select all</span></label>
     <div id="proxyList" class="previewBox"></div>
-    <label class="switch"><input type="checkbox" role="switch" id="proxyFetch" checked><span class="track" aria-hidden="true"></span><span class="swtext">Also read each address for its icon, title and comment<small>The NAS contacts each selected address once. Without this, a letter tile and the rule's name are used.</small></span></label>
+    <label class="switch"><input type="checkbox" role="switch" id="proxyFetch" checked><span class="track" aria-hidden="true"></span><span class="swtext">Read each address for icon, title and comment<small>Without it, a letter tile and the rule name are used.</small></span></label>
     <p id="proxyProgress" class="hint small" aria-live="polite"></p>
     <p id="proxyError" class="error" role="alert" hidden></p>
     <div class="buttons"><button type="button" id="proxyCancel" autofocus>Cancel</button><button type="submit" id="proxyGo" class="primary" disabled>Add selected</button></div>
@@ -135,12 +135,12 @@
   <form id="importForm" method="dialog" class="importForm">
     <h2>Import shortcuts</h2>
     <p id="importInfo" class="hint"></p>
-    <label id="hostRow" hidden><span class="lab">Host name <span class="help" tabindex="0" role="note" aria-label="This file leaves the host out. Type the host name (and nothing else) of your server, for example nas.local or app.example.com; it is filled into every address in the file." data-tip="This file leaves the host out. Type the host name (and nothing else) of your server, for example nas.local or app.example.com; it is filled into every address in the file.">?</span></span> <input id="importHost" placeholder="nas.local" autocomplete="off"><small class="fielderr" id="eHost" role="alert" hidden></small></label>
+    <label id="hostRow" hidden><span class="lab">Host name <span class="help" tabindex="0" role="note" aria-label="Your server's host name, for example nas.local. It is filled into every address in the file." data-tip="Your server's host name, for example nas.local. It is filled into every address in the file.">?</span></span> <input id="importHost" placeholder="nas.local" autocomplete="off"><small class="fielderr" id="eHost" role="alert" hidden></small></label>
     <fieldset class="modes">
-      <legend>What to do with shortcuts that already exist <span class="help" tabindex="0" role="note" aria-label="Shortcuts are matched by address: the same address, ignoring upper or lower case in the host, a trailing slash and the default port, counts as the same shortcut." data-tip="Shortcuts are matched by address: the same address, ignoring upper or lower case in the host, a trailing slash and the default port, counts as the same shortcut.">?</span></legend>
-      <label class="check"><input type="radio" name="mode" value="add" checked> <span>Add new only<small>Shortcuts that already exist are left as they are.</small></span></label>
-      <label class="check"><input type="radio" name="mode" value="upsert"> <span>Add new and update existing<small>Title, comment, who sees it, shown or hidden, and the icon are updated from the file.</small></span></label>
-      <label class="check danger"><input type="radio" name="mode" value="replace"> <span>Replace everything<small>Deletes all current shortcuts first. This cannot be undone.</small></span></label>
+      <legend>What to do with shortcuts that already exist <span class="help" tabindex="0" role="note" aria-label="Matched by address, ignoring host case, a trailing slash and the default port." data-tip="Matched by address, ignoring host case, a trailing slash and the default port.">?</span></legend>
+      <label class="check"><input type="radio" name="mode" value="add" checked> <span>Add new only<small>Existing shortcuts stay as they are.</small></span></label>
+      <label class="check"><input type="radio" name="mode" value="upsert"> <span>Add new and update existing<small>Existing shortcuts are updated from the file.</small></span></label>
+      <label class="check danger"><input type="radio" name="mode" value="replace"> <span>Replace everything<small>Deletes all current shortcuts first.</small></span></label>
     </fieldset>
     <div id="preview2" class="previewBox" aria-live="polite"></div>
     <p id="importError" class="error" role="alert" hidden></p>
@@ -152,7 +152,7 @@
   <span id="status" role="status" hidden></span>
   <span id="pending" class="pending" hidden>
     <span id="pendingText"></span>
-    <button id="applyMenu" class="primary" type="button" title="DSM only rebuilds its main menu when this package restarts. This does it now; DSM closes this window for a few seconds.">Update menu</button>
+    <button id="applyMenu" class="primary" type="button" title="Rebuild the DSM menu now. This window closes for a few seconds.">Update menu</button>
   </span>
 </footer>
 <script src="validate.js"></script>

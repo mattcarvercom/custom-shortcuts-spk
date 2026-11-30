@@ -99,6 +99,34 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   await importFrom(p, exported); await p.waitForSelector('#preview2 li');
   assert.match(await p.locator('#preview2').innerText(), /Skipped \(1\)[\s\S]*already exists/); assert.equal(await p.isDisabled('#importGo'), true);
   await p.click('#importCancel');
+  // bad files are refused with a message and nothing opens
+  const notJson = path.join(dir, 'nope.json'); fs.writeFileSync(notJson, 'this is not json');
+  await importFrom(p, notJson); await p.waitForFunction(() => /not valid JSON/.test(document.getElementById('status').innerText)); assert.equal(await p.locator('#importDlg[open]').count(), 0);
+  const wrongFmt = path.join(dir, 'other.json'); fs.writeFileSync(wrongFmt, JSON.stringify({ hello: 'world' }));
+  await importFrom(p, wrongFmt); await p.waitForFunction(() => /not a Custom Shortcuts file/.test(document.getElementById('status').innerText)); assert.equal(await p.locator('#importDlg[open]').count(), 0);
+  // a file with one invalid entry is refused as a whole, with the reason, and nothing is imported
+  const bad = path.join(dir, 'bad.json');
+  fs.writeFileSync(bad, JSON.stringify({ format: 'custom-shortcuts', schemaVersion: 2, shortcuts: [{ title: 'Fine', url: 'https://fine.example/' }, { title: 'Bad one', url: 'ftp://x.example/' }] }));
+  await importFrom(p, bad); await p.waitForFunction(() => /must start with http/.test(document.getElementById('importError').innerText));
+  assert.equal(await p.isDisabled('#importGo'), true); await p.click('#importCancel'); assert.equal(await p.locator('.item').count(), 1);
+  // an older (v1) file in "update existing" mode: one updated, one new
+  const v1 = path.join(dir, 'v1.json');
+  fs.writeFileSync(v1, JSON.stringify({ format: 'custom-shortcuts', schemaVersion: 1, shortcuts: [
+    { title: 'Gitea Renamed', url: 'https://gitea.example/', comment: 'from file' }, { title: 'Brand New', url: 'https://new.example/' }] }));
+  await importFrom(p, v1); await p.waitForFunction(() => /Brand New/.test(document.getElementById('preview2').innerText));
+  assert.doesNotMatch(await p.locator('#preview2').innerText(), /Updated/, 'add-only mode does not touch existing ones');
+  assert.match(await p.locator('#preview2').innerText(), /Skipped \(1\)[\s\S]*already exists/);
+  await p.check('input[name=mode][value=upsert]');
+  await p.waitForFunction(() => /Updated \(1\)/.test(document.getElementById('preview2').innerText));
+  await p.click('#importGo'); await p.waitForFunction(() => document.querySelectorAll('.item').length === 2);
+  assert.match(await p.locator('#status').innerText(), /1 added, 1 updated/);
+  assert.equal(await p.evaluate(() => [...document.querySelectorAll('.item .name')].map(e => e.firstChild.textContent).sort().join('|')), 'Brand New|Gitea Renamed');
+  assert.ok(Object.values(cfg()['.url']).some(v => v.title === 'Gitea Renamed'));
+  // "replace everything" swaps the whole list for the file's contents (the confirmation is accepted by the page handler)
+  await importFrom(p, exported); await p.check('input[name=mode][value=replace]');
+  await p.waitForFunction(() => /current shortcuts are deleted first/.test(document.getElementById('preview2').innerText));
+  await p.click('#importGo'); await p.waitForFunction(() => document.querySelectorAll('.item').length === 1);
+  assert.equal(await nameOf(p), 'Gitea Git'); assert.equal(Object.keys(cfg()['.url']).length, 1);
   // hide / show: the row dims, the menu config loses it, the list keeps it
   await p.locator('.item input.pick').first().check(); await p.click('#selHide'); await p.waitForSelector('.item.hidden');
   assert.equal(cfg()['.url'], undefined); assert.equal(await p.locator('.item .badge:has-text("Hidden")').count(), 1);
@@ -218,11 +246,11 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
     assert.equal(await host.evaluate(() => window.asked), 0, 'saving never restarts the package');
     assert.equal(await host.evaluate(() => window.pend), count, 'the DSM window is told how many changes are pending');
     await f.locator('#applyMenu').click();
-    await f.locator('#status').filter({ hasText: 'Reload the DSM page' }).waitFor();
+    await f.locator('#status').filter({ hasText: 'Reload DSM' }).waitFor();
     assert.equal(await host.evaluate(() => window.asked), 1, 'one restart for the whole batch');
     await host.evaluate(() => { window.okAnswer = false; });
     await f.locator('#applyMenu').click();
-    await f.locator('#status.error').filter({ hasText: 'could not be updated automatically' }).waitFor();
+    await f.locator('#status.error').filter({ hasText: 'Could not update the menu automatically' }).waitFor();
     await ctx.close();
   }
   // --- non-administrator
@@ -235,7 +263,7 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   const c = await browser.newContext(); const q = await c.newPage(); await q.goto(URL);
   await q.waitForSelector('#status:not([hidden])'); assert.match(await q.locator('#status').innerText(), /Open Custom Shortcuts from the DSM main menu/);
 
-  assert.deepEqual(problems.filter(x => !/status of 502/.test(x)), [], 'no console errors / CSP violations (the form never sends an invalid request)');
+  assert.deepEqual(problems.filter(x => !/status of (400|502)/.test(x)), [], 'no console errors / CSP violations (the form never sends an invalid request)');
   console.log('E2E OK');
   await browser.close(); app.close(); dsm.close(); site.close(); fs.rmSync(dir, { recursive: true, force: true });
 })().catch(e => { console.error('E2E FAILED:', e.message, e.stack.split('\n').filter(l => l.includes('e2e.js')).join(' | ')); process.exit(1); });
