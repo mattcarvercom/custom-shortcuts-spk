@@ -40,7 +40,7 @@ Changes are saved at once but reach the DSM menu when you press **Update menu** 
 /var/packages/custom-shortcuts/var/shortcuts.db
 ```
 
-The shortcuts live in the database and survive package upgrades. The uninstall wizard asks whether to keep your data (the default) or erase it (red option). Keeping it means reinstalling brings the shortcuts back; erasing removes `/volume1/@appdata/custom-shortcuts`. Either way the menu entries go. DSM 7 does not let a package remove the privilege rules it added in DSM (they are harmless without the shortcuts), so the first time an administrator opens Custom Shortcuts after the next install the package restores the rules it needs and removes the leftovers.
+The shortcuts live in the database and survive package upgrades. DSM's uninstall dialog asks whether to keep your data (the default) or erase it (red option). Keeping it means reinstalling brings the shortcuts back; erasing removes `/volume1/@appdata/custom-shortcuts`. Either way the menu entries go. DSM 7 does not let a package remove the privilege rules it added in DSM (they are harmless without the shortcuts), so the first time an administrator opens Custom Shortcuts after the next install the package restores the rules it needs and removes the leftovers.
 
 ## Privacy
 

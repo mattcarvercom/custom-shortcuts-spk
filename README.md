@@ -10,7 +10,7 @@ Add your own shortcuts to the **DSM main menu**: your router, a self-hosted app,
 - **Fill in the form for you.** *Fetch from address* suggests a title, description and icon from the page; *Import > From DSM reverse proxy* turns your reverse proxy rules into shortcuts.
 - **Hide without deleting** by ticking rows and pressing Hide or Show, and an optional global off switch.
 - **Optional `*` marker** in menu titles, a global off switch (both in Settings), and DSM's own one-time "new app" highlight after you update the menu.
-- **Clean uninstall.** Choose to keep your data, or to erase it (shown in red).
+- **Clean uninstall.** DSM asks whether to keep your data or erase it.
 - **Administrators only.** Every request is checked against DSM itself: the session and sync token must belong to an administrator.
 - **Nothing new exposed.** The service listens on a unix socket and DSM's own web server proxies it, like the [WeTTY](https://github.com/mattcarvercom/wetty-spk) package.
 - **One package for every CPU** that Synology's Node.js v22 package supports (DSM 7.2 and later).
