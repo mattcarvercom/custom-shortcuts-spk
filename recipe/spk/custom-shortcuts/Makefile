@@ -1,5 +1,5 @@
 SPK_NAME = custom-shortcuts
-SPK_VERS = 1.0.0
+SPK_VERS = 1.1.0
 SPK_REV = 1
 SPK_ICON = src/custom-shortcuts.png
 
@@ -23,7 +23,7 @@ DESCRIPTION_RUS = Добавляйте собственные ярлыки в г
 DESCRIPTION_SPN = Añada sus propios accesos directos al menú principal de DSM. Una ventana de gestión permite a los administradores añadir, editar, ocultar y eliminar accesos directos, asignar un icono a cada uno y compartirlos como archivos. Al desinstalar se eliminan las entradas del menú; usted elige si conserva o borra los accesos directos guardados.
 HOMEPAGE = https://github.com/mattcarvercom/custom-shortcuts-spk
 LICENSE = MIT
-CHANGELOG = "Initial release."
+CHANGELOG = "Add all to desktop button."
 
 STARTABLE = yes
 SERVICE_USER = auto

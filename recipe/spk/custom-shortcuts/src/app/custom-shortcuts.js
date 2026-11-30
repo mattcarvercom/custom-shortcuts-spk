@@ -71,10 +71,43 @@ window.CustomShortcutsOpenPage = function (frame, token) {
     window.addEventListener("message", function (ev) {
         if (ev.origin !== window.location.origin || !ev.data || !fromOurPage(ev.source)) { return; }
         if (ev.data.type === PKG + ":pending") { window.CustomShortcutsPending = Number(ev.data.pending) || 0; window.CustomShortcutsFresh = Array.isArray(ev.data.fresh) ? ev.data.fresh : []; return; }
+        if (ev.data.type === PKG + ":desktop") {
+            var reply = window.CustomShortcutsToDesktop(Array.isArray(ev.data.ids) ? ev.data.ids : null);
+            try { ev.source.postMessage({type: PKG + ":desktopped", added: reply.added, already: reply.already, missing: reply.missing, ok: reply.ok}, window.location.origin); } catch (e) { /* page is gone */ }
+            return;
+        }
         if (ev.data.type !== PKG + ":apply") { return; }
         var source = ev.source;
         restartPackage(true).then(function (ok) { try { source.postMessage({type: PKG + ":applied", ok: ok}, window.location.origin); } catch (e) { /* page is gone */ } });
     });
+})();
+
+// ---- put shortcuts on the DSM desktop ----------------------------------------------------------------------------------
+// The same thing "Add to desktop" in the main menu does: an entry in the user's desktop list, saved at once and read
+// back to confirm it is stored. ids = the page's shortcut ids, or null for every shortcut the DSM menu has.
+(function () {
+    var PREFIX = "SYNO.SDS.CustomShortcuts.S";
+    window.CustomShortcutsToDesktop = function (ids) {
+        var res = {added: 0, already: 0, missing: 0, ok: false};
+        try {
+            var U = SYNO.SDS.UserSettings, D = SYNO.SDS.Desktop, known = SYNO.SDS.Config.FnMap;
+            var names = ids ? ids.map(function (id) { return PREFIX + id; })
+                            : Object.keys(known).filter(function (k) { return /^SYNO\.SDS\.CustomShortcuts\.S\d+$/.test(k); });
+            var have = {};
+            (U.getProperty("Desktop", "ShortcutItems") || []).forEach(function (i) { have[i.className] = true; });
+            names.forEach(function (cn) {
+                if (!known[cn]) { res.missing++; return; }               // not in the DSM menu yet (Update menu first)
+                if (have[cn]) { res.already++; return; }
+                D.addLaunchItem({className: cn, itemType: "desktop"}, -1);
+                have[cn] = true; res.added++;
+            });
+            if (res.added) { D.saveState(); }                              // store now, not after the 200 ms delay
+            var stored = {};
+            (U.getProperty("Desktop", "ShortcutItems") || []).forEach(function (i) { stored[i.className] = true; });
+            res.ok = names.every(function (cn) { return !known[cn] || stored[cn]; });
+        } catch (e) { /* DSM internals changed */ }
+        return res;
+    };
 })();
 
 // ---- the one-time "new app" highlight --------------------------------------------------------------------------------

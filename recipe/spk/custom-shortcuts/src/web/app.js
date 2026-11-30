@@ -70,7 +70,27 @@
     return load().then(refreshPending).then(function () { if (done) say(done); });
   }
 
-  var CONTROLS = ['add', 'import', 'settings', 'filter', 'selAll'];
+    // put shortcuts on the DSM desktop (the DSM window around this page does it, like "Add to desktop" in the menu)
+  function toDesktop(ids) {
+    if (window.parent === window) { say('Open Custom Shortcuts from the DSM menu to use this.', true); return; }
+    var timer;
+    function onMsg(ev) {
+      if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data || ev.data.type !== 'custom-shortcuts:desktopped') { return; }
+      clearTimeout(timer); window.removeEventListener('message', onMsg);
+      var d = ev.data, parts = [];
+      if (d.added) { parts.push(plural(d.added, 'shortcut', 'shortcuts') + ' added to the desktop'); }
+      if (d.already) { parts.push(d.already + ' already there'); }
+      if (d.missing) { parts.push(d.missing + ' not in the DSM menu yet (use Update menu first)'); }
+      say(d.ok ? (parts.join('; ') || 'Nothing to add.') + '.' : 'Could not save the desktop. Try again.', !d.ok);
+    }
+    window.addEventListener('message', onMsg);
+    timer = setTimeout(function () { window.removeEventListener('message', onMsg); say('DSM did not answer.', true); }, 8000);
+    window.parent.postMessage({ type: 'custom-shortcuts:desktop', ids: ids }, location.origin);
+  }
+  $('toDesktop').onclick = function () { toDesktop(null); };
+  $('selDesktop').onclick = function () { toDesktop(selectedIds()); };
+
+  var CONTROLS = ['add', 'import', 'settings', 'filter', 'selAll', 'toDesktop'];
   function enable(on) { CONTROLS.forEach(function (id) { $(id).disabled = !on; }); $('applyMenu').disabled = !on; }
 
   // ---- the list -------------------------------------------------------------------------------------------------------
