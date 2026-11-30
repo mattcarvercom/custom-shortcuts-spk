@@ -254,6 +254,39 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
     await f.locator('#status.error').filter({ hasText: 'Could not update the menu automatically' }).waitFor();
     await ctx.close();
   }
+  // --- opening the DSM window when DSM's own web server cannot reach the package: a friendly page instead of DSM's error page
+  {
+    const APP = path.join(__dirname, '..', 'recipe', 'spk', 'custom-shortcuts', 'src', 'app');
+    const ctx = await browser.newContext(); await ctx.addCookies([{ name: 'id', value: 'adm', url: URL }]);
+    const host = await ctx.newPage(); let probe = 404;
+    await ctx.route('**/webman/3rdparty/custom-shortcuts/*', (r) => {
+      const f = new globalThis.URL(r.request().url()).pathname.split('/').pop(), types = { js: 'text/javascript', css: 'text/css', html: 'text/html' };
+      try { r.fulfill({ contentType: types[f.split('.').pop()] || 'text/plain', body: fs.readFileSync(path.join(APP, f)) }); } catch { r.fulfill({ status: 404, body: 'Sorry' }); }
+    });
+    await ctx.route('**/custom-shortcuts/api/me', (r) => probe ? r.fulfill({ status: probe, contentType: 'text/html', body: 'Sorry, the page you are looking for is not found.' }) : r.continue());
+    await host.route('**/host2.html', (r) => r.fulfill({ contentType: 'text/html', body: `<iframe id="f" src="about:blank" style="width:900px;height:700px"></iframe>
+<script>window.SYNO = { SDS: { AppLaunch(n, p) { window.parent.launched = [n, p]; } } }; window.Ext = { define() {} }; window._S = () => '${SESS.adm.token}';</script><script src="/webman/3rdparty/custom-shortcuts/custom-shortcuts.js"></script>
+<script>CustomShortcutsOpenPage(document.getElementById('f'), '${SESS.adm.token}');</script>` }));
+    const f = host.frameLocator('#f');
+    await host.goto(`http://127.0.0.1:${port}/host2.html`);
+    await f.locator('h1').filter({ hasText: "Custom Shortcuts can't open" }).waitFor();
+    await f.locator('.route').waitFor(); assert.equal(await f.locator('.down').isVisible(), false);
+    assert.match(await f.locator('.route').innerText(), /Access Control Profile/); assert.match(await f.locator('#code').innerText(), /HTTP 404/);
+    // the page can open DSM's Login Portal > Applications settings for the user (through the desktop, as inside DSM)
+    await f.locator('#openCp').click();
+    assert.deepEqual(await host.evaluate(() => window.launched), ['SYNO.SDS.AdminCenter.Application', { fn: 'SYNO.SDS.AdminCenter.Login.Main', tab: 'applications' }]);
+    // fixing it, then "Try again", opens the real page (the token travels in the fragment)
+    probe = 0; await f.locator('#retry').click();
+    await f.locator('#add').waitFor(); await host.waitForFunction(() => !window.frames[0].document.getElementById('add').disabled);
+    // service down (502): different advice
+    probe = 502; await host.goto(`http://127.0.0.1:${port}/host2.html`);
+    await f.locator('.down').waitFor(); assert.equal(await f.locator('.route').isVisible(), false); assert.match(await f.locator('.down').innerText(), /running/);
+    await f.locator('#retry').click(); await f.locator('#again').filter({ hasText: 'Still not reachable' }).waitFor();
+    // healthy: straight to the page
+    probe = 0; await host.goto(`http://127.0.0.1:${port}/host2.html`);
+    await f.locator('#add').waitFor(); assert.equal(await host.evaluate(() => window.frames[0].location.pathname), '/custom-shortcuts/');
+    await ctx.close();
+  }
   // --- non-administrator
   const u = await open('usr');
   await u.waitForSelector('#status:not([hidden])');

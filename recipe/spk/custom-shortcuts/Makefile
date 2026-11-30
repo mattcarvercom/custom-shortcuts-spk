@@ -53,7 +53,7 @@ custom_shortcuts_extra_install:
 	install -m 644 src/etc/custom-shortcuts.json $(STAGING_DIR)/etc/custom-shortcuts.json
 	install -m 644 src/etc/custom-shortcuts.mustache $(STAGING_DIR)/etc/custom-shortcuts.mustache
 	install -m 755 -d $(STAGING_DIR)/app/texts/enu
-	install -m 644 src/app/custom-shortcuts.js $(STAGING_DIR)/app/custom-shortcuts.js
+	install -m 644 src/app/custom-shortcuts.js src/app/unavailable.html src/app/unavailable.css src/app/unavailable.js $(STAGING_DIR)/app/
 	install -m 644 src/app/texts/enu/strings $(STAGING_DIR)/app/texts/enu/strings
 	install -m 755 -d $(STAGING_DIR)/share/custom-shortcuts/web
 	install -m 644 src/server.js src/net.js $(STAGING_DIR)/share/custom-shortcuts/

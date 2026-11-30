@@ -2,6 +2,17 @@
 // management page saves a change it asks this desktop code, through postMessage, to restart this package: stop, then start.
 // It lives here and not in the page because DSM may close the window while the package is stopped and the page would
 // vanish halfway through; this code stays loaded and always finishes the start (and reopens the window).
+// Opening the window: DSM's nginx answers 404 (route missing, for example blocked by an Access Control Profile) or 502 (service
+// down) before any of this package's own code runs, and its error page says nothing useful. So the window first asks the
+// package's API whether it is reachable (any answer from it counts, even "not signed in") and shows its own page if not.
+window.CustomShortcutsOpenPage = function (frame, token) {
+    var t = encodeURIComponent(token || "");
+    function help(code) { frame.src = "/webman/3rdparty/custom-shortcuts/unavailable.html?code=" + code + "#t=" + t; }
+    fetch("/custom-shortcuts/api/me", {credentials: "same-origin", cache: "no-store"}).then(function (r) {
+        if (r.status === 404 || r.status >= 500) { help(r.status); } else { frame.src = "/custom-shortcuts/#t=" + t; }
+    }).catch(function () { help(0); });
+};
+
 (function () {
     var PKG = "custom-shortcuts", busy = false;
 
@@ -101,8 +112,8 @@ Ext.define("SYNO.SDS.CustomShortcuts.MainWindow", {
             layout: "fit",
             items: [{
                 xtype: "box",
-                autoEl: {tag: "iframe", src: "/custom-shortcuts/#t=" + encodeURIComponent(token), frameborder: "0",
-                         style: "width:100%;height:100%;border:0"}
+                autoEl: {tag: "iframe", src: "about:blank", frameborder: "0", style: "width:100%;height:100%;border:0"},
+                listeners: {afterrender: function (box) { window.CustomShortcutsOpenPage(box.el.dom, token); }}
             }]
         }, cfg)]);
 
