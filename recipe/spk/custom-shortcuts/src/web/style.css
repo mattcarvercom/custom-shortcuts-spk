@@ -148,3 +148,8 @@ input.letter { width:44px; text-align:center; padding:7px 4px; }
 
 
 .offnote { color:var(--danger); font-weight:600; white-space:nowrap; }
+
+/* everything clickable gets the pointer: checkboxes, radios, the color picker, drop-downs, and the labels around them */
+input[type=checkbox], input[type=radio], input[type=color], input[type=file], select, summary,
+label:has(> input[type=checkbox]), label:has(> input[type=radio]), .checkrow, .item .pick { cursor:pointer; }
+input:disabled, select:disabled, label:has(> input:disabled) { cursor:default; }
