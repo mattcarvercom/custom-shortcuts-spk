@@ -21,7 +21,7 @@ const Net = require('./net.js');
 const Rules = require('./web/validate.js');   // the same rules the form applies while typing
 const MAX_SHORTCUTS = 500;
 const MARKER = ' *';   // appended to the menu title when "mark custom shortcuts" is on
-const DEFAULT_SETTINGS = { enabled: true, mark: false, desktop: false };
+const DEFAULT_SETTINGS = { enabled: true, mark: false };
 // Version of the export/import file layout. Bump it when the layout changes and keep reading every older number.
 const SCHEMA_VERSION = 2;
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -92,8 +92,6 @@ function createApp(opts) {
   // shortcuts that are new in the menu since it was last rebuilt: the desktop code highlights them once with DSM's own "new app" marker
   const fresh = new Set();
   const markFresh = (ids) => { for (const id of ids) fresh.add(id); };
-  // the shortcuts a given user sees in the menu right now
-  const shownTo = (sess) => (settings().enabled ? q.list.all() : []).filter(r => !r.hidden && (sess.isAdmin || r.audience === 'everyone'));
 
   // ---- DSM config + icon files ------------------------------------------------------------------------------
   function writeAtomic(file, data) {
@@ -341,10 +339,6 @@ function createApp(opts) {
     if (p === '/api/me' && req.method === 'GET') {
       if (sess.isAdmin && !reconciled) { reconciled = true; try { await reconcileRules(sess); } catch { reconciled = false; } }
       return json(res, 200, { user: sess.user, isAdmin: sess.isAdmin });
-    }
-    if (p === '/api/desktop' && req.method === 'GET') {   // any signed-in user: the shortcuts to keep on their desktop, if the administrator turned that on
-      const st = settings();
-      return json(res, 200, { enabled: st.enabled && st.desktop, ids: shownTo(sess).map(r => r.id) });
     }
     if (!sess.isAdmin) throw new HttpError(403, 'DSM administrator required');
 

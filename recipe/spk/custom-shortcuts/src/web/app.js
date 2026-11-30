@@ -93,12 +93,12 @@
     var pick = h('input', { type: 'checkbox', 'class': 'pick', 'aria-label': 'Select ' + it.title });
     pick.checked = !!state.selected[it.id];
     pick.onchange = function () { if (pick.checked) state.selected[it.id] = true; else delete state.selected[it.id]; renderSelection(); };
-    var who = it.audience === 'everyone' ? 'Everyone' : 'Administrators';
-    var meta = [who].concat(it.comment ? [it.comment] : [], [it.url]).join(' · ');
+    var everyone = it.audience === 'everyone';
+    var meta = (it.comment ? it.comment + ' · ' : '') + it.url;
     var vis = iconButton(it.hidden ? 'visibility_off' : 'visibility', it.hidden ? 'Hidden from the menu. Click to show it.' : 'Shown in the menu. Click to hide it.', function () { setHidden([it.id], !it.hidden); }, 'vis');
     vis.setAttribute('aria-pressed', it.hidden ? 'true' : 'false');
     return h('li', { 'class': 'item' + (it.hidden ? ' hidden' : '') }, pick, cover,
-      h('div', { 'class': 'text' }, h('div', { 'class': 'name', text: it.title }), h('div', { 'class': 'meta', text: meta })),
+      h('div', { 'class': 'text' }, h('div', { 'class': 'name' }, document.createTextNode(it.title), h('span', { 'class': 'badge' + (everyone ? ' everyone' : ''), text: everyone ? 'Everyone' : 'Administrators', title: everyone ? 'Every DSM user sees this in the menu.' : 'Only DSM administrators see this in the menu.' })), h('div', { 'class': 'meta', text: meta })),
       h('div', { 'class': 'btns' }, vis,
         iconButton('edit', 'Edit', function () { openEditor(it); }),
         iconButton('copy', 'Clone: start a new shortcut from a copy of this one', function () { openClone(it); }),
@@ -134,6 +134,12 @@
   function masterFromDataUrl(src) {
     return new Promise(function (ok, no) { var img = new Image(); img.onload = function () { try { ok({ master: masterFromImage(img), size: Math.max(img.naturalWidth || 0, img.naturalHeight || 0) }); } catch (e) { no(e); } }; img.onerror = function () { no(new Error('unreadable image')); }; img.src = src; });
   }
+  // Add stays disabled until something is ticked; the Select all box mirrors the list
+  function proxySync() {
+    var boxes = [].slice.call($('proxyList').querySelectorAll('input')), on = boxes.filter(function (b) { return b.checked; }).length;
+    $('proxyGo').disabled = on === 0; $('proxyAll').checked = boxes.length > 0 && on === boxes.length; $('proxyAll').indeterminate = on > 0 && on < boxes.length;
+  }
+  $('proxyAll').onchange = function () { var on = this.checked; [].forEach.call($('proxyList').querySelectorAll('input'), function (b) { b.checked = on; }); proxySync(); };
   function openProxyImport() {
     $('proxyError').hidden = true; $('proxyProgress').textContent = '';
     api('GET', 'proxy').then(function (r) {
@@ -142,11 +148,11 @@
       var box = $('proxyList'); box.textContent = '';
       if (!fresh.length) { box.appendChild(h('span', { 'class': 'none', text: r.rules.length ? 'Every reverse proxy rule already has a shortcut.' : 'DSM has no reverse proxy rules yet. Add them in Control Panel › Login Portal › Advanced › Reverse Proxy.' })); }
       fresh.forEach(function (x, i) {
-        var cb = h('input', { type: 'checkbox', 'data-i': String(i) }); cb.checked = true; cb.onchange = function () { $('proxyGo').disabled = !box.querySelector('input:checked'); };
+        var cb = h('input', { type: 'checkbox', 'data-i': String(i) }); cb.checked = true; cb.onchange = proxySync;
         box.appendChild(h('label', { 'class': 'check' }, cb, h('span', {}, document.createTextNode(titleFromRule(x)), h('small', { text: x.url }))));
       });
       state.freshRules = fresh;
-      $('proxyGo').disabled = fresh.length === 0;
+      $('proxyAllRow').hidden = fresh.length < 2; proxySync();
       $('proxyDlg').showModal();
     }).catch(function (e) { say('Could not read the reverse proxy rules: ' + e.message, true); });
   }
@@ -218,7 +224,7 @@
   $('selClear').onclick = function () { state.selected = {}; render(); };
 
   // ---- settings -------------------------------------------------------------------------------------------------------
-  var SETTING_BOXES = { enabled: 'sEnabled', mark: 'sMark', desktop: 'sDesktop' };
+  var SETTING_BOXES = { enabled: 'sEnabled', mark: 'sMark' };
   function loadSettings() {
     return api('GET', 'settings').then(function (s) { state.settings = s; Object.keys(SETTING_BOXES).forEach(function (k) { $(SETTING_BOXES[k]).checked = !!s[k]; }); });
   }

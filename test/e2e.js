@@ -170,7 +170,9 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   await p.click('#import'); await p.click('#importProxyBtn'); await p.waitForSelector('#proxyList input');
   assert.match(await p.innerText('#proxyInfo'), /Reverse Proxy/, 'the dialog says where the rules live');
   assert.equal(await p.locator('#proxyList input').count(), 1, 'the rule that already has a shortcut is not offered');
-  await p.uncheck('#proxyFetch'); await p.click('#proxyGo'); await p.waitForFunction(() => document.querySelectorAll('.item').length === 4);
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'proxyCancel', 'the help tip is not open when the dialog opens');
+  await p.locator('label.switch:has(#proxyFetch)').click(); assert.equal(await p.isChecked('#proxyFetch'), false);
+  await p.click('#proxyGo'); await p.waitForFunction(() => document.querySelectorAll('.item').length === 4);
   assert.ok(Object.values(cfg()['.url']).some(v => v.title === 'Photos' && v.url === 'https://photos.lan.test/'));
   for (const t of ['Photos', 'Fetched App']) { await p.locator('.item', { hasText: t }).first().locator('button[aria-label="Delete"]').click(); await p.waitForFunction((x) => ![...document.querySelectorAll('.item .name')].some(e => [...e.childNodes].find(n => n.nodeType === 3).textContent.includes(x)), t); }
   PROXY.length = 0;

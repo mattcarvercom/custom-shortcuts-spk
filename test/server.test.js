@@ -361,7 +361,7 @@ test('show all / hide all, and the global switch leaves the per-shortcut choices
 
 test('settings: defaults, validation, admin only', async (t) => {
   const { call } = await setup(t);
-  assert.deepEqual((await call('GET', '/api/settings')).json, { enabled: true, mark: false, desktop: false });
+  assert.deepEqual((await call('GET', '/api/settings')).json, { enabled: true, mark: false });
   assert.equal((await call('PUT', '/api/settings', { body: { mark: 'on' } })).status, 400);
   assert.equal((await call('PUT', '/api/settings', { body: { nope: true } })).status, 400);
   assert.equal((await call('PUT', '/api/settings', { body: { monitor: true } })).status, 400, 'no liveness settings exist');
@@ -590,18 +590,6 @@ test('a real export validates against the published schema; documented rules the
 });
 
 // ---- what the desktop code needs: who sees what, new entries, desktop icons -------------------------------------------
-test('/api/desktop: every signed-in user gets the shortcuts they can see, only when the administrator turned desktop icons on', async (t) => {
-  const { call } = await setup(t);
-  const a = await add(call, 'Admin only', 'https://a.example/'), e = await add(call, 'For all', 'https://e.example/', { audience: 'everyone' }), h = await add(call, 'Hidden', 'https://h.example/', { audience: 'everyone', hidden: true });
-  assert.deepEqual((await call('GET', '/api/desktop')).json, { enabled: false, ids: [a, e].sort((x, y) => x - y) }, 'off by default; hidden ones are never listed');
-  assert.deepEqual((await call('GET', '/api/desktop', { as: 'usr' })).json.ids, [e]);
-  await call('PUT', '/api/settings', { body: { desktop: true } });
-  assert.equal((await call('GET', '/api/desktop', { as: 'usr' })).json.enabled, true);
-  await call('PUT', '/api/settings', { body: { enabled: false } });
-  assert.deepEqual((await call('GET', '/api/desktop')).json, { enabled: false, ids: [] }, 'the global switch empties the desktop list too');
-  assert.equal((await call('GET', '/api/desktop', { as: null })).status, 401);
-});
-
 test('entries that are new in the menu are reported once for the highlight; reading never adds any', async (t) => {
   const { call } = await setup(t);
   const a = await add(call, 'A', 'https://a.example/'), b = await add(call, 'B', 'https://b.example/', { hidden: true });

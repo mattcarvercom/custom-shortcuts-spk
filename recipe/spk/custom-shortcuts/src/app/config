@@ -17,16 +17,6 @@
       "depend": [],
       "texts": "texts",
       "icon": "images/custom-shortcuts-{0}.png"
-    },
-    "SYNO.SDS.CustomShortcuts.Agent": {
-      "type": "app",
-      "hidden": true,
-      "title": "Custom Shortcuts",
-      "texts": "texts",
-      "allUsers": true,
-      "allowMultiInstance": false,
-      "autoLaunch": true,
-      "autoLaunchType": "badge"
     }
   }
 }

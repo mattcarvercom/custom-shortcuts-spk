@@ -42,6 +42,7 @@
   <span id="pendingText"></span>
   <button id="applyMenu" class="primary" type="button">Update menu</button>
 </div>
+<p id="hint" class="hint intro">Each shortcut appears in the DSM main menu for the people you choose: administrators only, or everyone. Drag one from the main menu to the desktop to pin it there.</p>
 <div class="toolbar">
   <label class="inline selall" title="Select every shortcut shown"><input type="checkbox" id="selAll" disabled aria-label="Select all shortcuts"></label>
   <span id="count" class="count"></span>
@@ -56,7 +57,6 @@
   <button id="selClear" type="button" class="iconbtn" title="Clear selection" aria-label="Clear selection"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
 </div>
 <main>
-  <p id="hint" class="hint">Each shortcut appears in the DSM main menu for the people you choose: administrators only, or everyone. Drag one from the main menu to the desktop to pin it there.</p>
   <ul id="list" class="list"></ul>
   <p id="empty" class="empty" hidden>No shortcuts yet. Add one to get started.</p>
   <p id="nomatch" class="empty" hidden>No shortcuts match the filter.</p>
@@ -113,7 +113,6 @@
     <h2>Settings</h2>
     <label class="switch"><input type="checkbox" role="switch" id="sEnabled"><span class="track" aria-hidden="true"></span><span class="swtext">Show custom shortcuts in the DSM menu<small>Turn off to take every shortcut out of the menu at once. Nothing is deleted, and each shortcut keeps its own shown or hidden setting.</small></span></label>
     <label class="switch"><input type="checkbox" role="switch" id="sMark"><span class="track" aria-hidden="true"></span><span class="swtext">Mark custom shortcuts with an asterisk<small>Adds * to each title in the menu, so you can tell your shortcuts from DSM's own apps. The saved titles do not change.</small></span></label>
-    <label class="switch"><input type="checkbox" role="switch" id="sDesktop"><span class="track" aria-hidden="true"></span><span class="swtext">Also put the shortcuts on each person's desktop<small>When someone opens DSM, the shortcuts they can see are added to their desktop, once. An icon someone removes stays removed. Hiding or deleting a shortcut, or turning this off, takes its desktop icons away again.</small></span></label>
     <p class="hint small">Changes to what is in the menu reach it when you press Update menu.</p>
     <div class="buttons"><button id="settingsClose" type="submit" class="primary">Close</button></div>
   </form>
@@ -122,11 +121,12 @@
   <form id="proxyForm" method="dialog" class="importForm">
     <h2>Import from DSM reverse proxy <span class="help" tabindex="0" role="note" aria-label="Reverse proxy rules are managed in DSM under Control Panel, Login Portal, Advanced, Reverse Proxy. Each rule publishes a service at its own address. This list only reads those rules; it never changes them." data-tip="Reverse proxy rules are managed in DSM under Control Panel › Login Portal › Advanced › Reverse Proxy. Each rule publishes a service at its own address. This list only reads those rules; it never changes them.">?</span></h2>
     <p class="hint" id="proxyInfo">Pick the services you want as shortcuts. These are the rules from <b>Control Panel › Login Portal › Advanced › Reverse Proxy</b> that have no shortcut yet.</p>
+    <label class="inline selallrow" id="proxyAllRow"><input type="checkbox" id="proxyAll"> <span>Select all</span></label>
     <div id="proxyList" class="previewBox"></div>
-    <label class="check"><input type="checkbox" id="proxyFetch" checked> <span>Also read each address for its icon, title and comment<small>The NAS contacts each selected address once. Without this, a letter tile and the rule's name are used.</small></span></label>
+    <label class="switch"><input type="checkbox" role="switch" id="proxyFetch" checked><span class="track" aria-hidden="true"></span><span class="swtext">Also read each address for its icon, title and comment<small>The NAS contacts each selected address once. Without this, a letter tile and the rule's name are used.</small></span></label>
     <p id="proxyProgress" class="hint small" aria-live="polite"></p>
     <p id="proxyError" class="error" role="alert" hidden></p>
-    <div class="buttons"><button type="button" id="proxyCancel">Cancel</button><button type="submit" id="proxyGo" class="primary" disabled>Add selected</button></div>
+    <div class="buttons"><button type="button" id="proxyCancel" autofocus>Cancel</button><button type="submit" id="proxyGo" class="primary" disabled>Add selected</button></div>
   </form>
 </dialog>
 <dialog id="importDlg">
