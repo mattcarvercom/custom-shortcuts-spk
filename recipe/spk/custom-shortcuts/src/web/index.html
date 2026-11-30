@@ -36,15 +36,9 @@
     <input id="importFile" type="file" accept="application/json,.json" hidden>
   </div>
 </header>
-<p id="status" role="status" hidden></p>
-<div id="pending" class="pending" hidden>
-  <span id="pendingText"></span>
-  <button id="applyMenu" class="primary" type="button">Update menu</button>
-</div>
 <p id="hint" class="hint intro">Each shortcut appears in the DSM main menu for the people you choose: administrators only, or everyone. Drag one from the main menu to the desktop to pin it there.</p>
 <div class="toolbar">
   <label class="inline selall" title="Select every shortcut shown"><input type="checkbox" id="selAll" disabled aria-label="Select all shortcuts"></label>
-  <span id="count" class="count"></span>
   <input id="filter" type="search" placeholder="Filter by title, address or comment" aria-label="Filter shortcuts" disabled>
 </div>
 <div id="selbar" class="selbar" hidden>
@@ -144,6 +138,14 @@
     <div class="buttons"><button type="button" id="importCancel">Cancel</button><button type="submit" id="importGo" class="primary" disabled>Import</button></div>
   </form>
 </dialog>
+<footer id="statusbar">
+  <span id="count" class="count"></span>
+  <span id="status" role="status" hidden></span>
+  <span id="pending" class="pending" hidden>
+    <span id="pendingText"></span>
+    <button id="applyMenu" class="primary" type="button" title="DSM only rebuilds its main menu when this package restarts. This does it now; DSM closes this window for a few seconds.">Update menu</button>
+  </span>
+</footer>
 <script src="validate.js"></script>
 <script src="app.js"></script>
 </body>

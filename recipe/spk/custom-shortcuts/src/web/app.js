@@ -15,7 +15,13 @@
     for (var i = 2; i < arguments.length; i++) if (arguments[i]) el.appendChild(arguments[i]);
     return el;
   }
-  function say(msg, isError) { var s = $('status'); s.hidden = !msg; s.textContent = msg || ''; s.className = isError ? 'error' : ''; }
+  // messages live in the status bar; ordinary ones fade after a while, errors stay until the next message
+  var sayTimer = null;
+  function say(msg, isError) {
+    var s = $('status'); clearTimeout(sayTimer);
+    s.hidden = !msg; s.textContent = msg || ''; s.className = isError ? 'error' : ''; s.title = msg || '';
+    if (msg && !isError) sayTimer = setTimeout(function () { s.hidden = true; s.textContent = ''; }, 8000);
+  }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 
   function api(method, path, body) {
@@ -47,7 +53,7 @@
   function showPending(n, fresh) {
     state.pending = n;
     $('pending').hidden = n === 0;
-    $('pendingText').textContent = plural(n, 'change is', 'changes are') + ' saved but not in the DSM menu yet.';
+    $('pendingText').textContent = plural(n, 'change', 'changes') + ' not in the DSM menu yet';
     if (window.parent !== window) { try { window.parent.postMessage({ type: 'custom-shortcuts:pending', pending: n, fresh: fresh || [] }, location.origin); } catch (e) { /* no parent */ } }
   }
   function refreshPending() { return api('GET', 'menu').then(function (m) { showPending(m.pending, m.fresh); }).catch(function () {}); }

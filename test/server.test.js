@@ -380,15 +380,19 @@ test('the title marker is only in the menu, never in the stored title, and is re
   assert.equal(config()['.url'][`SYNO.SDS.CustomShortcuts.S${a}`].title, 'Gitea');
 });
 
-test('changes are counted as pending until the menu is rebuilt (a restart), and reads never count', async (t) => {
+test('pending is the difference between the menu DSM has and the menu as it would be now: undoing a change clears it', async (t) => {
   const { call } = await setup(t);
   assert.deepEqual((await call('GET', '/api/menu')).json, { pending: 0, fresh: [] });
   const a = await add(call, 'A', 'https://a.example/');
   await call('GET', '/api/shortcuts'); await call('GET', '/api/export');
-  assert.equal((await call('GET', '/api/menu')).json.pending, 1);
+  assert.deepEqual((await call('GET', '/api/menu')).json, { pending: 1, fresh: [a] }, 'one new shortcut; reads never count');
   await call('PATCH', `/api/shortcuts/${a}`, { body: { hidden: true } });
+  assert.equal((await call('GET', '/api/menu')).json.pending, 0, 'hidden again before the menu ever showed it: nothing differs');
+  await call('PATCH', `/api/shortcuts/${a}`, { body: { hidden: false } });
   await call('PUT', `/api/shortcuts/${a}`, { body: { title: 'A2', url: 'https://a.example/' } });
-  assert.equal((await call('GET', '/api/menu')).json.pending, 3);
+  assert.equal((await call('GET', '/api/menu')).json.pending, 1, 'still one shortcut that is new, however often it was edited');
+  await call('PUT', '/api/settings', { body: { mark: true } });
+  assert.equal((await call('GET', '/api/menu')).json.pending, 1);
 });
 
 // ---- export subsets and import modes ---------------------------------------------------------------------------------

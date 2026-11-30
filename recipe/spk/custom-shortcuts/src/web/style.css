@@ -13,7 +13,6 @@ button.primary { background:var(--accent); border-color:var(--accent); color:var
 button.danger { color:var(--danger); }
 main { padding:12px 18px 24px; }
 .hint { color:var(--muted); margin:4px 0 12px; } .hint.small { font-size:12px; margin:6px 0 0; }
-#status { margin:0; padding:8px 18px; background:var(--card); border-bottom:1px solid var(--line); }
 #status.error, .error { color:var(--danger); }
 .list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
 .item { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--card); }
@@ -53,8 +52,6 @@ legend { font-weight:600; padding:0 4px; }
 input[aria-invalid=true] { border-color:var(--danger, #c0392b); }
 button:disabled { opacity:.5; cursor:not-allowed; }
 
-.pending { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 18px; background:#fff4d6; color:#4a3b00; border-bottom:1px solid #e8d48a; }
-@media (prefers-color-scheme: dark) { .pending { background:#3a3112; color:#f3e3a3; border-color:#6b5a1d; } }
 .selbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:6px 20px; background:var(--card); border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
 label.inline { flex-direction:row; align-items:center; gap:6px; font-weight:400; }
 label.inline input { padding:0; }
@@ -122,3 +119,20 @@ main { padding-top:0; }
 
 .selallrow { font-weight:600; margin:0; }
 .selallrow input { width:16px; height:16px; margin:0; }
+
+/* the window is a column: header, toolbar and list scroll area, status bar fixed at the bottom */
+html, body { height:100%; } body { display:flex; flex-direction:column; }
+main { flex:1; min-height:0; overflow-y:auto; }
+#statusbar { display:flex; align-items:center; gap:14px; min-height:42px; padding:6px 18px; border-top:1px solid var(--line); background:var(--card); font-size:13px; }
+#statusbar .count { color:var(--muted); white-space:nowrap; }
+#status { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #status.error { color:var(--danger); }
+.pending { margin-left:auto; display:flex; align-items:center; gap:10px; color:#8a6100; font-weight:600; }
+@media (prefers-color-scheme: dark) { .pending { color:#e3b341; } }
+.pending button { padding:4px 12px; }
+
+/* an arrow over text, an I-beam only where you can type */
+body { cursor:default; }
+input[type=text], input[type=search], input[type=url], input:not([type]) { cursor:text; }
+/* the pending notice and its button share the warm color, so it reads as "something to do", not as another primary action */
+.pending button.primary { background:#b45309; border-color:#b45309; color:#fff; }
+.pending button.primary:hover:not(:disabled) { background:#c2610c; border-color:#c2610c; }

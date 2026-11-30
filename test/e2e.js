@@ -186,15 +186,17 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
     await host.goto(`http://127.0.0.1:${port}/host.html`);
     const f = host.frameLocator('#f');
     await f.locator('#add').waitFor(); await host.waitForFunction(() => !window.frames[0].document.getElementById('add').disabled);
-    // everything done so far in this run is still pending (the server was never restarted): the notice shows it
+    // the server was never restarted, so every shortcut that exists now is still new to the menu: the status bar says so
     await f.locator('#pending').waitFor();
-    const n0 = Number((await f.locator('#pendingText').innerText()).match(/^(\d+)/)[1]); assert.ok(n0 > 5, 'earlier changes are counted');
+    const count = await f.locator('.item').count();
+    await f.locator('#pendingText').filter({ hasText: `${count} change${count === 1 ? '' : 's'} not in the DSM menu yet` }).waitFor();
+    // a faithful dirty tracker: hiding a shortcut the menu never showed removes one change, showing it again brings it back
     await f.locator('.item:not(.hidden) button.vis').first().click();
-    await f.locator('#pendingText').filter({ hasText: `${n0 + 1} changes are saved but not in the DSM menu yet` }).waitFor();
+    await f.locator('#pendingText').filter({ hasText: `${count - 1} change${count - 1 === 1 ? '' : 's'} not in` }).waitFor();
     await f.locator('.item.hidden button.vis').first().click();
-    await f.locator('#pendingText').filter({ hasText: `${n0 + 2} changes are saved` }).waitFor();
+    await f.locator('#pendingText').filter({ hasText: `${count} change${count === 1 ? '' : 's'} not in` }).waitFor();
     assert.equal(await host.evaluate(() => window.asked), 0, 'saving never restarts the package');
-    assert.equal(await host.evaluate(() => window.pend), n0 + 2, 'the DSM window is told how many changes are pending');
+    assert.equal(await host.evaluate(() => window.pend), count, 'the DSM window is told how many changes are pending');
     await f.locator('#applyMenu').click();
     await f.locator('#status').filter({ hasText: 'Reload the DSM page' }).waitFor();
     assert.equal(await host.evaluate(() => window.asked), 1, 'one restart for the whole batch');

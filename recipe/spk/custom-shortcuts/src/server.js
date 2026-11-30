@@ -85,13 +85,18 @@ function createApp(opts) {
     tx(() => { for (const [k, v] of Object.entries(b)) q.putSet.run(k, v ? '1' : '0'); });
     return settings();
   }
-  // DSM reads its menu only when the package starts, so a change is "pending" until the package has restarted. Starting
-  // fresh means the config written at startup is what DSM reads, which is why the counter lives in memory.
-  let pending = 0;
-  const touch = (n = 1) => { pending += n; };
-  // shortcuts that are new in the menu since it was last rebuilt: the desktop code highlights them once with DSM's own "new app" marker
-  const fresh = new Set();
-  const markFresh = (ids) => { for (const id of ids) fresh.add(id); };
+  // DSM reads its menu only when the package starts. What the menu would contain right now is recomputed on every change
+  // (regenerate); what DSM has is the first result after this process started. The difference is what is "pending", so a
+  // change that is undone (hide, then show) is no longer pending.
+  let baseline = null, current = new Map();
+  const pendingDiff = () => {
+    const added = [], changed = [], removed = [];
+    if (baseline) {
+      for (const [id, sig] of current) { if (!baseline.has(id)) added.push(id); else if (baseline.get(id) !== sig) changed.push(id); }
+      for (const id of baseline.keys()) if (!current.has(id)) removed.push(id);
+    }
+    return { added, changed, removed, count: added.length + changed.length + removed.length };
+  };
 
   // ---- DSM config + icon files ------------------------------------------------------------------------------
   function writeAtomic(file, data) {
@@ -103,7 +108,7 @@ function createApp(opts) {
     const base = JSON.parse(fs.readFileSync(opts.baseConfig, 'utf8'));
     const imagesDir = path.join(opts.uiDir, 'images');
     fs.mkdirSync(imagesDir, { recursive: true });
-    const urls = {}, wanted = new Set(), st = settings();
+    const urls = {}, wanted = new Set(), st = settings(), sigs = new Map();
     for (const r of q.list.all()) {
       if (!st.enabled || r.hidden) continue;   // not in the menu; its icons are tidied away below and rebuilt when it returns
       const have = new Map(q.icons.all(r.id).map(i => [i.size, i.png]));
@@ -113,11 +118,13 @@ function createApp(opts) {
         icon = `images/s${r.id}_{0}.png`;
       }
       const shown = st.mark ? r.title + MARKER : r.title;
+      sigs.set(r.id, crypto.createHash('sha1').update(JSON.stringify([shown, r.url, r.audience, icon])).update(Buffer.concat([...have.values()].map(b => Buffer.from(b)))).digest('hex'));
       urls[PREFIX + r.id] = { title: shown, desc: shown, type: 'url', url: r.url, icon, allUsers: true, grantPrivilege: 'all', advanceGrantPrivilege: true };
     }
     for (const f of fs.readdirSync(imagesDir)) if (/^s\d+_\d+\.png$/.test(f) && !wanted.has(f)) fs.rmSync(path.join(imagesDir, f), { force: true });
     const cfg = Object.keys(urls).length ? { ...base, '.url': urls } : base;
     writeAtomic(path.join(opts.uiDir, 'config'), JSON.stringify(cfg, null, 2) + '\n');
+    current = sigs; if (!baseline) baseline = new Map(sigs);
   }
 
   // ---- validation -------------------------------------------------------------------------------------------
@@ -345,7 +352,7 @@ function createApp(opts) {
     if (p === '/api/shortcuts' && req.method === 'GET') return json(res, 200, q.list.all().map(view));
     if (p === '/api/shortcuts' && req.method === 'POST') {
       const sc = parseShortcut(await readBody(req));
-      const id = tx(() => create(sc)); regenerate(); touch(); if (!sc.hidden) markFresh([id]);
+      const id = tx(() => create(sc)); regenerate();
       await applyPrivileges(sess, grantsFor([id]));
       return json(res, 201, { id });
     }
@@ -356,23 +363,23 @@ function createApp(opts) {
       if (req.method === 'PUT') {
         const sc = parseShortcut(await readBody(req));
         const cur = q.one.get(id);
-        tx(() => { q.upd.run(sc.title, sc.comment, sc.url, sc.audience || cur.audience, sc.hidden === undefined ? cur.hidden : (sc.hidden ? 1 : 0), id); if (sc.icons) storeIcons(id, sc.icons); }); regenerate(); touch();
+        tx(() => { q.upd.run(sc.title, sc.comment, sc.url, sc.audience || cur.audience, sc.hidden === undefined ? cur.hidden : (sc.hidden ? 1 : 0), id); if (sc.icons) storeIcons(id, sc.icons); }); regenerate();
         await applyPrivileges(sess, grantsFor([id]));
         return json(res, 200, { id });
       }
       if (req.method === 'PATCH') {   // show or hide one shortcut without touching anything else
         const b = await readBody(req);
         if (!b || typeof b.hidden !== 'boolean') throw new HttpError(400, 'hidden (true or false) expected');
-        q.setHidden.run(b.hidden ? 1 : 0, id); regenerate(); touch(); if (!b.hidden) markFresh([id]);
+        q.setHidden.run(b.hidden ? 1 : 0, id); regenerate();
         return json(res, 200, { id, hidden: b.hidden });
       }
-      if (req.method === 'DELETE') { tx(() => q.del.run(id)); regenerate(); touch(); await applyPrivileges(sess, [], [id]); return json(res, 200, { id }); }
+      if (req.method === 'DELETE') { tx(() => q.del.run(id)); regenerate(); await applyPrivileges(sess, [], [id]); return json(res, 200, { id }); }
     }
     if (p === '/api/settings') {
       if (req.method === 'GET') return json(res, 200, settings());
       if (req.method === 'PUT') {
         const before = settings(), now = saveSettings(await readBody(req));
-        if (before.enabled !== now.enabled || before.mark !== now.mark) { regenerate(); touch(); }
+        if (before.enabled !== now.enabled || before.mark !== now.mark) regenerate();
         return json(res, 200, now);
       }
     }
@@ -393,14 +400,14 @@ function createApp(opts) {
       });
       return json(res, 200, { rules });
     }
-    if (p === '/api/menu' && req.method === 'GET') return json(res, 200, { pending, fresh: [...fresh] });   // changes saved but not yet in DSM's menu
+    if (p === '/api/menu' && req.method === 'GET') { const d = pendingDiff(); return json(res, 200, { pending: d.count, fresh: d.added }); }   // changes saved but not yet in DSM's menu
     if (p === '/api/visibility' && req.method === 'POST') {   // show all / hide all (or a chosen set) in one step
       const b = await readBody(req);
       if (!b || typeof b.hidden !== 'boolean') throw new HttpError(400, 'hidden (true or false) expected');
       let ids = q.list.all().map(r => r.id);
       if (b.ids !== undefined) { if (!Array.isArray(b.ids) || !b.ids.every(Number.isInteger)) throw new HttpError(400, 'ids must be a list of numbers'); const want = new Set(b.ids); ids = ids.filter(i => want.has(i)); }
       tx(() => { for (const id of ids) { q.setHidden.run(b.hidden ? 1 : 0, id); } });
-      regenerate(); touch(ids.length ? 1 : 0); if (!b.hidden) markFresh(ids);
+      regenerate();
       return json(res, 200, { changed: ids.length });
     }
     if (p === '/api/export' && req.method === 'GET') {
@@ -420,18 +427,16 @@ function createApp(opts) {
       const plan = planImport(list, mode);
       if (b.dryRun === true) return json(res, 200, summary(plan, true));
       const gone = mode === 'replace' ? q.list.all().map(r => r.id) : [];
-      const created = [];
       const ids = tx(() => {
         if (mode === 'replace') q.delAll.run();
         const touched = [];
         for (const it of plan.items) {
-          if (it.action === 'new') { const nid = create(it.sc); created.push(nid); touched.push(nid); }
+          if (it.action === 'new') { touched.push(create(it.sc)); }
           else if (it.action === 'update') { const c = it.row; q.upd.run(it.sc.title, it.sc.comment, c.url, it.sc.audience || c.audience, it.sc.hidden === undefined ? c.hidden : (it.sc.hidden ? 1 : 0), c.id); if (it.sc.icons) storeIcons(c.id, it.sc.icons); touched.push(c.id); }
         }
         return touched;
       });
-      regenerate(); if (ids.length || gone.length) touch();
-      markFresh(created.filter(id => !q.one.get(id).hidden));
+      regenerate();
       await applyPrivileges(sess, grantsFor(ids), gone.filter(g => !ids.includes(g)));
       return json(res, 200, { ...summary(plan, false), imported: plan.items.filter(i => i.action === 'new').length });
     }
