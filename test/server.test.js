@@ -126,6 +126,19 @@ test('shortcut without icons falls back to the package icon', async (t) => {
   assert.equal(config()['.url'][`SYNO.SDS.CustomShortcuts.S${json.id}`].icon, 'images/custom-shortcuts-{0}.png');
 });
 
+test('a field the server does not know is refused when creating or editing, not silently dropped', async (t) => {
+  const { call, config } = await setup(t);
+  const r = await call('POST', '/api/shortcuts', { body: { title: 'Typo', url: 'https://a.example/', icon: PNG } });
+  assert.equal(r.status, 400);
+  assert.match(r.json.error, /unknown field: icon/);
+  assert.deepEqual(Object.keys(config()['.url'] || {}), []);
+  const ok = await call('POST', '/api/shortcuts', { body: { title: 'Fine', url: 'https://a.example/' } });
+  assert.equal(ok.status, 201);
+  const put = await call('PUT', '/api/shortcuts/' + ok.json.id, { body: { title: 'Fine', url: 'https://a.example/', colour: 'red', size: 3 } });
+  assert.equal(put.status, 400);
+  assert.match(put.json.error, /unknown fields: colour, size/);
+});
+
 test('input validation', async (t) => {
   const { call, config } = await setup(t);
   const bad = [

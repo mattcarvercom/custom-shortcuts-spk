@@ -150,8 +150,15 @@ function createApp(opts) {
     }
     return out;
   }
-  function parseShortcut(b) {
+  const SHORTCUT_FIELDS = ['title', 'comment', 'url', 'audience', 'hidden', 'icons'];
+  // strict: a field the server does not know is an error, not silently dropped (a misspelled "icon" for "icons" once
+  // created a shortcut without its icon). Files being imported stay lenient so a newer export still loads.
+  function parseShortcut(b, strict) {
     if (!b || typeof b !== 'object' || Array.isArray(b)) throw new HttpError(400, 'JSON object expected');
+    if (strict === true) {
+      const extra = Object.keys(b).filter(k => !SHORTCUT_FIELDS.includes(k));
+      if (extra.length) throw new HttpError(400, `unknown field${extra.length > 1 ? 's' : ''}: ${extra.join(', ')} (expected ${SHORTCUT_FIELDS.join(', ')})`);
+    }
     const bad = Rules.title(b.title) || Rules.url(b.url) || Rules.comment(b.comment);
     if (bad) throw new HttpError(400, bad);
     const title = b.title.trim(), url = b.url.trim(), comment = typeof b.comment === 'string' ? b.comment.trim() : '';
@@ -363,7 +370,7 @@ function createApp(opts) {
     }
     if (p === '/api/shortcuts' && req.method === 'GET') return json(res, 200, q.list.all().map(view));
     if (p === '/api/shortcuts' && req.method === 'POST') {
-      const sc = parseShortcut(await readBody(req));
+      const sc = parseShortcut(await readBody(req), true);
       const id = tx(() => create(sc)); regenerate();
       await applyPrivileges(sess, grantsFor([id]));
       return json(res, 201, { id });
@@ -373,7 +380,7 @@ function createApp(opts) {
       const id = Number(m[1]);
       if (!q.one.get(id)) throw new HttpError(404, 'no such shortcut');
       if (req.method === 'PUT') {
-        const sc = parseShortcut(await readBody(req));
+        const sc = parseShortcut(await readBody(req), true);
         const cur = q.one.get(id);
         tx(() => { q.upd.run(sc.title, sc.comment, sc.url, sc.audience || cur.audience, sc.hidden === undefined ? cur.hidden : (sc.hidden ? 1 : 0), id); if (sc.icons) storeIcons(id, sc.icons); }); regenerate();
         await applyPrivileges(sess, grantsFor([id]));

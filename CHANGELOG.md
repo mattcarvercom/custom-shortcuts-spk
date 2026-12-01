@@ -3,6 +3,7 @@
 ## 1.1.0-1
 
 - **Add all to desktop** puts every shortcut in the DSM menu on your DSM desktop in one click (and **To desktop** does it for the selected ones). It skips the ones already there and confirms the desktop was saved.
+- The API now refuses a field it does not know (for example `icon` instead of `icons`) with a clear message instead of silently ignoring it.
 
 ## 1.0.0-1
 
