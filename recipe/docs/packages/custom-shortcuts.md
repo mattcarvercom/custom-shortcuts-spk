@@ -16,6 +16,8 @@ Add your own shortcuts to the DSM main menu: a link to your router, a self-hoste
 
 Open **Custom Shortcuts** from the DSM main menu (administrators only).
 
+![Custom Shortcuts management window](../assets/images/custom-shortcuts-window.png)
+
 - **Add shortcut:** a title, an address (`http://` or `https://`), who can see it (administrators only, or everyone), an icon and an optional comment (a note for yourself, shown only in the list). Choose an image (any size; it is resized in your browser) or a colored letter tile. Every field has a **?** help hover, and fields are checked as you type: Save stays disabled until everything is valid.
 - **Count and filter:** the list shows how many shortcuts you have and a live filter over title, address and comment.
 - **Edit / Delete:** change or remove a shortcut at any time.
