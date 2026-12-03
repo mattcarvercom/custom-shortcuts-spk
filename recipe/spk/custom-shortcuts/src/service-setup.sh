@@ -18,14 +18,23 @@ SVC_CWD="${CS_HOME}"
 SVC_BACKGROUND=y
 SVC_WRITE_PID=y
 
+# nginx workers run as user 'http'. The socket directory is group 'http' with the setgid bit (mode 2770), so the socket
+# (mode 0660, see server.js) belongs to sc-custom-shortcuts:http: nginx can connect, other local users cannot, so DSM's
+# Access Control Profile and nginx cannot be bypassed by talking to the socket directly. The package user can do this
+# itself on every start because it joins group http (SYSTEM_GROUP in the Makefile -> join-groupname).
+restrict_socket_dir () {
+    chgrp http "${SYNOPKG_PKGVAR}" && chmod 2770 "${SYNOPKG_PKGVAR}"
+}
+
 service_prestart () {
     rm -f "${CS_SOCK}"
     if ! node_ok; then
         echo "Node.js v22 >= ${MIN_NODE} is required (install or update the Node.js v22 package in Package Center)"
-        SERVICE_COMMAND="/bin/false"
-        return 1
+        exit 1    # the start wrapper ignores a return value; exit stops the start
     fi
-    # nginx workers run as another user: let them reach the socket (every /api call still needs a DSM administrator)
-    umask 000
+    if ! restrict_socket_dir; then
+        echo "Cannot give ${SYNOPKG_PKGVAR} to group http (the package user must be in group http)"
+        exit 1
+    fi
+    umask 007
 }
-

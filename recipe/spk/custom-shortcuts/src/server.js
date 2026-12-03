@@ -479,14 +479,14 @@ function createApp(opts) {
 }
 
 if (require.main === module) {
-  // The service wrapper runs with umask 000 so nginx can reach the socket; only the socket should be that open.
+  // Files this process creates are group-readable at most; the socket itself is set to 0660 below.
   process.umask(0o022);
   const opts = parseArgs(process.argv.slice(2));
   const app = createApp(opts);
   app.regenerate();
   fs.rmSync(opts.socket, { force: true });
   app.server.listen(opts.socket, () => {
-    fs.chmodSync(opts.socket, 0o666); // nginx runs as another user; the API still needs a DSM administrator session
+    fs.chmodSync(opts.socket, 0o660); // owner and group only: the service directory is group http (nginx), so other local users cannot connect; the API also needs a DSM administrator session
     console.log(`listening on ${opts.socket}`);
   });
   for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { app.close(); process.exit(0); });

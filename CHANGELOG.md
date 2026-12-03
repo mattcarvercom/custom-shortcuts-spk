@@ -2,6 +2,8 @@
 
 ## 1.1.0-1
 
+- The service socket is no longer world-accessible: it is owned by the package user and group `http` (DSM's nginx, which the package user now joins) with mode 660, so other local users cannot connect to it around DSM and nginx. The API still needs a DSM administrator session.
+- A missing or too-old Node.js now stops the service from starting (it used to start a throwaway process and report the package as running), and Package Center enforces Node.js 22.13.0 or newer.
 - **Add all to desktop** puts every shortcut in the DSM menu on your DSM desktop in one click (and **To desktop** does it for the selected ones). It skips the ones already there and confirms the desktop was saved.
 - The API now refuses a field it does not know (for example `icon` instead of `icons`) with a clear message instead of silently ignoring it.
 

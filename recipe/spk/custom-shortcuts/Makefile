@@ -7,7 +7,8 @@ SPK_ICON = src/custom-shortcuts.png
 override ARCH = noarch
 
 REQUIRED_MIN_DSM = 7.2
-SPK_DEPENDS = "Node.js_v22"
+# built-in node:sqlite needs Node.js 22.13.0 or newer (no inline comment after the value: it ends up inside the quoted string in INFO)
+SPK_DEPENDS = "Node.js_v22>=22.13.0"
 
 MAINTAINER = @mattcarvercom
 MAINTAINER_URL = https://github.com/mattcarvercom
@@ -23,10 +24,12 @@ DESCRIPTION_RUS = Добавляйте собственные ярлыки в г
 DESCRIPTION_SPN = Añada sus propios accesos directos al menú principal de DSM. Una ventana de gestión permite a los administradores añadir, editar, ocultar y eliminar accesos directos, asignar un icono a cada uno y compartirlos como archivos. Al desinstalar se eliminan las entradas del menú; usted elige si conserva o borra los accesos directos guardados.
 HOMEPAGE = https://github.com/mattcarvercom/custom-shortcuts-spk
 LICENSE = MIT
-CHANGELOG = "Add all to desktop button."
+CHANGELOG = "Initial release."
 
 STARTABLE = yes
 SERVICE_USER = auto
+# the package user joins group http (DSM's nginx user) so it can hand the socket directory to that group
+SYSTEM_GROUP = http
 SERVICE_SETUP = src/service-setup.sh
 
 # Windowed DSM application (no service port: nginx proxies /custom-shortcuts to a unix socket)

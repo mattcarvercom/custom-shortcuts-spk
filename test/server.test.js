@@ -191,19 +191,19 @@ test('export then import round-trips, including icons', async (t) => {
   assert.equal((await call('GET', '/api/shortcuts')).json.length, 2, 'a bad import changes nothing');
 });
 
-test('started under umask 000 (as the DSM service wrapper does), only the socket is world-accessible', async (t) => {
+test('started under umask 007 (as the DSM service wrapper does), the socket is private to owner and group and nothing is world-writable', async (t) => {
   const { spawn } = require('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'csm-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, 'app'));
   const socket = path.join(dir, 's.sock');
-  const child = spawn('sh', ['-c', 'umask 000; exec "$0" "$@"', process.execPath, path.join(SRC, 'server.js'), '--socket', socket,
+  const child = spawn('sh', ['-c', 'umask 007; exec "$0" "$@"', process.execPath, path.join(SRC, 'server.js'), '--socket', socket,
     '--db', path.join(dir, 'db.sqlite'), '--ui-dir', path.join(dir, 'app'), '--base-config', path.join(SRC, 'app/config'), '--web', path.join(SRC, 'web')]);
   t.after(() => child.kill());
   for (let i = 0; i < 100 && !fs.existsSync(socket); i++) await new Promise(r => setTimeout(r, 50));
   assert.ok(fs.existsSync(socket), 'server started');
   const mode = (f) => fs.statSync(f).mode & 0o777;
-  assert.equal(mode(socket), 0o666);
+  assert.equal(mode(socket), 0o660);
   assert.equal(mode(path.join(dir, 'app/config')), 0o644);
   assert.equal(mode(path.join(dir, 'app/images')), 0o755);
   assert.equal(mode(path.join(dir, 'db.sqlite')) & 0o002, 0, 'database not world-writable');
