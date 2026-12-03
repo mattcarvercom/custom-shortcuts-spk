@@ -10,7 +10,15 @@
       "advanceGrantPrivilege": true,
       "depend": [],
       "allowMultiInstance": false,
-      "title": "Custom Shortcuts"
+      "title": "Custom Shortcuts",
+      "loginStyle": {
+        "showAvatar": false,
+        "mainColor": "#2878E6",
+        "titleImgPath": "images/{0}/logo_custom_shortcuts.png",
+        "defaultLoginWallpaper": "images/{0}/wallpaper_custom_shortcuts.jpg",
+        "defaultLoginWallpaperThumbnail": "images/{0}/Login_desktop_thumbnail_custom_shortcuts.jpg",
+        "loginPreviewThumbnailMaskPath": "images/{0}/img_loginui_custom_shortcuts.png"
+      }
     },
     "SYNO.SDS.CustomShortcuts.MainWindow": {
       "type": "lib",

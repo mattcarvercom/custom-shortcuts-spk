@@ -58,6 +58,10 @@ custom_shortcuts_extra_install:
 	install -m 755 -d $(STAGING_DIR)/app/texts/enu
 	install -m 644 src/app/custom-shortcuts.js src/app/unavailable.html src/app/unavailable.css src/app/unavailable.js $(STAGING_DIR)/app/
 	install -m 644 src/app/texts/enu/strings $(STAGING_DIR)/app/texts/enu/strings
+	# login-style images: the preview tile in Control Panel > Login Portal > Applications ({0} is 1x or 2x)
+	install -m 755 -d $(STAGING_DIR)/app/images/1x $(STAGING_DIR)/app/images/2x
+	install -m 644 src/app/images/1x/* $(STAGING_DIR)/app/images/1x/
+	install -m 644 src/app/images/2x/* $(STAGING_DIR)/app/images/2x/
 	install -m 755 -d $(STAGING_DIR)/share/custom-shortcuts/web
 	install -m 644 src/server.js src/net.js $(STAGING_DIR)/share/custom-shortcuts/
 	install -m 644 src/app/config $(STAGING_DIR)/share/custom-shortcuts/base-config.json
