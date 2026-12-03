@@ -54,7 +54,7 @@ jobs:
         run: |
           mkdir chk && tar -xf dist/*.spk -C chk && tar -xzf chk/package.tgz -C chk
           grep -q '^package="custom-shortcuts"' chk/INFO
-          grep -q '^install_dep_packages="Node.js_v22"' chk/INFO
+          grep -q '^install_dep_packages="Node.js_v22>=22.13.0"' chk/INFO
           grep -q '^dsmappname="SYNO.SDS.CustomShortcuts.Application"' chk/INFO
           test -f chk/share/custom-shortcuts/server.js && test -f chk/share/custom-shortcuts/web/index.html && test -f chk/share/custom-shortcuts/web/validate.js && test -f chk/app/config
           docker run --rm -v "$PWD/chk:/c" node:22-bookworm node --check /c/share/custom-shortcuts/server.js
