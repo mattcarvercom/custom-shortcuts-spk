@@ -53,6 +53,7 @@ jobs:
       - name: Check the package contents
         run: |
           mkdir chk && tar -xf dist/*.spk -C chk && tar -xzf chk/package.tgz -C chk
+          for l in chs fre ger ita jpn ptb rus spn; do grep -q "^description_$l=\"" chk/INFO || { echo "missing description_$l in INFO"; exit 1; }; done
           grep -q '^package="custom-shortcuts"' chk/INFO
           grep -q '^install_dep_packages="Node.js_v22>=22.13.0"' chk/INFO
           grep -q '^dsmappname="SYNO.SDS.CustomShortcuts.Application"' chk/INFO

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1-1
+
+- Package Center now shows the description in all eight DSM languages. The translated descriptions were in the recipe but never reached the package (a semicolon in them cut the build's INFO generation short); they are fixed and the build checks for them.
+
 ## 1.1.0-1
 
 - The service socket is no longer world-accessible: it is owned by the package user and group `http` (DSM's nginx, which the package user now joins) with mode 660, so other local users cannot connect to it around DSM and nginx. The API still needs a DSM administrator session.
