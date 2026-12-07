@@ -5,6 +5,7 @@ const R = require('node:path').join(__dirname, '../recipe/spk/custom-shortcuts/s
 const { createApp } = require(R + '/server.js');
 const SESS = { adm: { token: 'tok-adm', user: 'boss', is_admin: true }, usr: { token: 'tok-usr', user: 'pleb', is_admin: false } };
 const PROXY = [];
+const DOCKER = [];
 const importFrom = async (pg, file) => { await pg.click('#import'); const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('#importFileBtn')]); await fc.setFiles(file); };
 const until = async (f) => { for (let i = 0; i < 60 && !f(); i++) await new Promise(r => setTimeout(r, 100)); };
 const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes].find(n => n.nodeType === 3).textContent);
@@ -12,6 +13,10 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   const dsm = http.createServer((q, s) => { const m = /id=([^;]+)/.exec(q.headers.cookie || ''); const x = m && SESS[m[1]]; const ok = x && q.headers['x-syno-token'] === x.token;
     s.setHeader('Content-Type', 'application/json');
     if (q.method === 'POST') { const ch = []; q.on('data', c => ch.push(c)); return q.on('end', () => { const f = new URLSearchParams(Buffer.concat(ch).toString());
+      if (f.get('api') === 'SYNO.Docker.Container' && DOCKER.length) {
+        if (f.get('method') === 'list') return s.end(JSON.stringify({ success: true, data: { containers: DOCKER.map(c => ({ name: c.name, image: c.image, status: 'running' })) } }));
+        const c = DOCKER.find(x => x.name === f.get('name')); return s.end(JSON.stringify({ success: true, data: { profile: { port_bindings: c ? c.ports : [] } } }));
+      }
       if (f.get('api') === 'SYNO.Core.AppPortal.ReverseProxy') return s.end(JSON.stringify({ success: true, data: { entries: PROXY } }));
       s.end(JSON.stringify({ success: true, data: { rules: [] } })); }); } s.end(JSON.stringify({ data: { Session: ok ? { user: x.user, is_admin: x.is_admin } : { is_admin: false } } })); });
   await new Promise(r => dsm.listen(0, '127.0.0.1', r));
@@ -216,6 +221,44 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   assert.ok(Object.values(cfg()['.url']).some(v => v.title === 'Photos' && v.url === 'https://photos.lan.test/'));
   for (const t of ['Photos', 'Fetched App']) { await p.locator('.item', { hasText: t }).first().locator('button[aria-label="Delete"]').click(); await p.waitForFunction((x) => ![...document.querySelectorAll('.item .name')].some(e => [...e.childNodes].find(n => n.nodeType === 3).textContent.includes(x)), t); }
   PROXY.length = 0;
+  // --- Docker import: reverse proxy addresses come first, ports that are not web ports and added containers are hidden until asked for
+  {
+    const before = await p.locator('.item').count();
+    await p.click('#import'); await p.click('#importDockerBtn');
+    await p.waitForFunction(() => /Container Manager/.test(document.getElementById('dockerList').innerText));
+    assert.match(await p.innerText('#dockerList'), /Container Manager is not installed or not running/, 'no Container Manager: said so');
+    await p.evaluate(() => document.getElementById('dockerDlg').close());
+    DOCKER.push({ name: 'gitea', image: 'gitea/gitea', ports: [{ container_port: 22, host_port: 2222, type: 'tcp' }, { container_port: 3000, host_port: 3000, type: 'tcp' }] },
+      { name: 'wud', image: 'getwud/wud', ports: [{ container_port: 3000, host_port: 3005, type: 'tcp' }] },
+      { name: 'old-app', image: 'x/old', ports: [{ container_port: 80, host_port: 8099, type: 'tcp' }] },
+      { name: 'worker', image: 'x/worker', ports: [] });
+    PROXY.push({ UUID: 'g', description: 'gitea', frontend: { fqdn: 'git.lan.test', port: 443, protocol: 1 }, backend: { fqdn: 'localhost', port: 3000 } },
+      { UUID: 'w', description: 'wud', frontend: { fqdn: 'wud.lan.test', port: 443, protocol: 1 }, backend: { fqdn: 'localhost', port: 3005 } });
+    // a shortcut that is already there for old-app (remembered by container name)
+    await p.evaluate(async (tok) => { await fetch('api/shortcuts', { method: 'POST', credentials: 'same-origin', headers: { 'X-SYNO-TOKEN': tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Old', url: 'http://elsewhere.lan:8099/', container: 'old-app' }) }); }, SESS.adm.token);
+    await p.goto('about:blank'); await p.goto(URL + '#t=' + SESS.adm.token); await p.waitForFunction(() => !document.getElementById('add').disabled);
+    await p.click('#import'); await p.click('#importDockerBtn'); await p.waitForSelector('#dockerList input');
+    assert.equal(await p.locator('#dockerList input[type=checkbox]').count(), 2, 'only web ports of containers without a shortcut: gitea 3000 and wud');
+    assert.match(await p.innerText('#dockerList'), /Gitea/); assert.doesNotMatch(await p.innerText('#dockerList'), /Old App|Worker|2222/);
+    assert.match(await p.innerText('#dockerShowAddedText'), /\(1\)/, 'one container is already added');
+    const opts = await p.locator('#dockerList select option').allInnerTexts();
+    assert.deepEqual(opts.slice(0, 2), ['https://git.lan.test/ (reverse proxy: gitea)', opts[1]], 'the reverse proxy address is the first choice'); assert.match(opts[1], /^http:\/\/127\.0\.0\.1:\d+:3000\/ \(this NAS, port 3000\)$|^http:\/\/[^ ]+:3000\/ \(this NAS/);
+    await p.check('#dockerShowAdded'); assert.match(await p.innerText('#dockerList'), /Already added/);
+    assert.equal(await p.locator('#dockerList input[type=checkbox]:not(:disabled)').count(), 2, 'an added container cannot be picked again');
+    await p.check('#dockerShowAll'); assert.match(await p.innerText('#dockerList'), /Worker[\s\S]*no published port/); assert.match(await p.innerText('#dockerList'), /Gitea \(2222\)/);
+    await p.uncheck('#dockerShowAll'); await p.uncheck('#dockerShowAdded');
+    await p.locator('label.switch:has(#dockerFetch)').click();
+    await p.check('#dockerAll'); await p.click('#dockerGo');
+    await p.waitForFunction((n) => document.querySelectorAll('.item').length === n, before + 3);
+    const got = await p.evaluate(async (tok) => (await (await fetch('api/shortcuts', { credentials: 'same-origin', headers: { 'X-SYNO-TOKEN': tok } })).json()).map(x => [x.title, x.url, x.container]), SESS.adm.token);
+    assert.ok(got.some(x => x[1] === 'https://git.lan.test/' && x[2] === 'gitea'), 'gitea got its reverse proxy address and remembers the container');
+    assert.ok(got.some(x => x[1] === 'https://wud.lan.test/' && x[2] === 'wud'));
+    await p.click('#import'); await p.click('#importDockerBtn'); await p.waitForFunction(() => /\(3\)/.test(document.getElementById('dockerShowAddedText').innerText));
+    assert.match(await p.innerText('#dockerShowAddedText'), /\(3\)/, 'all three are added now'); await p.evaluate(() => document.getElementById('dockerDlg').close());
+    for (const t of ['Gitea', 'Wud', 'Old']) { await p.locator('.item', { hasText: t }).first().locator('button[aria-label="Delete"]').click(); }
+    await p.waitForFunction((n) => document.querySelectorAll('.item').length === n, before);
+    DOCKER.length = 0; PROXY.length = 0;
+  }
   // delete all: from Settings, only after a confirmation
   await p.evaluate(() => { window.__confirm = window.confirm; window.confirm = () => false; }); await p.click('#settings'); await p.click('#deleteAll'); await p.evaluate(() => { window.confirm = window.__confirm; });
   await p.evaluate(() => document.getElementById('settingsDlg').close());

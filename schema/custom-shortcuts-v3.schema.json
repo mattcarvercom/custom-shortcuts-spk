@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mattcarvercom/custom-shortcuts-spk/blob/main/schema/custom-shortcuts-v3.schema.json",
+  "title": "Custom Shortcuts export file, schemaVersion 3",
+  "type": "object",
+  "required": [
+    "format",
+    "schemaVersion",
+    "shortcuts"
+  ],
+  "properties": {
+    "format": {
+      "const": "custom-shortcuts"
+    },
+    "schemaVersion": {
+      "const": 3
+    },
+    "shortcuts": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "$ref": "#/$defs/shortcut"
+      }
+    }
+  },
+  "$defs": {
+    "icon": {
+      "type": "string",
+      "pattern": "^data:image/png;base64,[A-Za-z0-9+/]+=*$",
+      "maxLength": 546200,
+      "description": "A PNG as a base64 data URL, at most 400 KB before encoding."
+    },
+    "icons": {
+      "type": "object",
+      "description": "One PNG per menu size. All seven sizes are required; leave the whole property out to use the package icon.",
+      "properties": {
+        "16": {
+          "$ref": "#/$defs/icon"
+        },
+        "24": {
+          "$ref": "#/$defs/icon"
+        },
+        "32": {
+          "$ref": "#/$defs/icon"
+        },
+        "48": {
+          "$ref": "#/$defs/icon"
+        },
+        "64": {
+          "$ref": "#/$defs/icon"
+        },
+        "72": {
+          "$ref": "#/$defs/icon"
+        },
+        "256": {
+          "$ref": "#/$defs/icon"
+        }
+      },
+      "required": [
+        "16",
+        "24",
+        "32",
+        "48",
+        "64",
+        "72",
+        "256"
+      ],
+      "additionalProperties": false
+    },
+    "shortcut": {
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "url"
+          ]
+        },
+        {
+          "required": [
+            "urlTemplate"
+          ]
+        }
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "The name shown under the icon in the menu. Also: no control or invisible characters and no < or > (see the notes in docs/file-format.md)."
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional note shown only in the management list. Same character rules as the title."
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s\"<>\\\\`^{|}]+$",
+          "description": "Address opened when the shortcut is clicked. http or https only, no user name or password."
+        },
+        "audience": {
+          "enum": [
+            "admins",
+            "everyone"
+          ],
+          "description": "Who sees the shortcut in the menu. Default: admins."
+        },
+        "icons": {
+          "$ref": "#/$defs/icons"
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Saved but left out of the menu. Default: false."
+        },
+        "urlTemplate": {
+          "type": "string",
+          "maxLength": 2000,
+          "pattern": "\\{host\\}",
+          "description": "Address with {host} in place of the host name, for files meant to be shared. The importer is asked for the host and the application fills it in. Use url or urlTemplate."
+        },
+        "container": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$",
+          "description": "The Docker container the shortcut was added from. Used to tell which containers already have a shortcut."
+        }
+      }
+    }
+  }
+}

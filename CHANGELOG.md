@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0-1
+
+- **Import > From Docker containers** lists the containers in Container Manager, one row per published port. Where a DSM reverse proxy rule leads to the port, that address is offered first (a container can have several), then this NAS and the port. The page's title, comment and icon are read from the container's own port on the NAS, so it works when the published address cannot be reached from the NAS. Select all imports every web container at once.
+- Containers that already have a shortcut (remembered by container name, or because a shortcut opens one of their addresses) are hidden, with a toggle and a count; ports that are almost never web pages (SSH, databases, mail) and containers without a port are hidden unless you ask.
+- The file format is now schema 3: an optional `container` on a shortcut. Files from schema 1 and 2 still import. The window, the DSM texts and all nine languages cover the new dialog.
+
 ## 1.2.0-1
 
 - The management window now follows the language of the signed-in DSM user: English, Chinese (Simplified), French, German, Italian, Japanese, Portuguese (Brazil), Russian and Spanish. Other DSM languages show English. This covers the window, its messages, the validation errors, the "can't open" page and the close and restart prompts. The translations are machine-made starting points; corrections are welcome as pull requests.

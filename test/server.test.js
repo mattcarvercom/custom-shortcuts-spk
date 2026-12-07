@@ -28,6 +28,11 @@ function mockDsm(state) {
         if (ok && s.is_admin && form.get('api') === 'SYNO.Core.AppPortal.ReverseProxy' && form.get('method') === 'list') {
           return res.end(JSON.stringify({ success: !state.failProxy, data: { entries: state.proxy || [] } }));
         }
+        if (ok && s.is_admin && form.get('api') === 'SYNO.Docker.Container') {
+          if (!state.docker) return res.end(JSON.stringify({ success: false, error: { code: 117 } }));
+          if (form.get('method') === 'list') return res.end(JSON.stringify({ success: true, data: { containers: state.docker.map(c => ({ name: c.name, image: c.image, status: c.status || 'running' })) } }));
+          if (form.get('method') === 'get') { const c = state.docker.find(x => x.name === form.get('name')); return res.end(JSON.stringify(c ? { success: true, data: { profile: { port_bindings: c.ports || [], use_host_network: !!c.host } } } : { success: false, error: { code: 100 } })); }
+        }
         if (ok && s.is_admin && form.get('method') === 'get' && form.get('api') === 'SYNO.Core.AppPriv.Rule') {
           const pre = `${form.get('entity_type')}/${form.get('entity_name')}/`;
           return res.end(JSON.stringify({ success: !state.failPriv, data: { rules: [...state.rules].filter(k => k.startsWith(pre)).map(k => ({ app_id: k.slice(pre.length), allow_ip: ['0.0.0.0'], deny_ip: [] })) } }));
@@ -282,7 +287,7 @@ test('export carries a schema version; import rejects missing, invalid and newer
   const { call } = await setup(t);
   await call('POST', '/api/shortcuts', { body: { title: 'A', comment: 'note', url: 'https://a.example/' } });
   const exp = (await call('GET', '/api/export')).json;
-  assert.equal(exp.schemaVersion, 2); assert.equal(exp.shortcuts[0].comment, 'note');
+  assert.equal(exp.schemaVersion, 3); assert.equal(exp.shortcuts[0].comment, 'note');
   const imp = (body) => call('POST', '/api/import', { body });
   assert.equal((await imp(exp)).status, 200);
   assert.equal((await imp({ ...exp, schemaVersion: 1, shortcuts: [{ title: 'Old file', url: 'https://old.example/' }] })).status, 200, 'files from schema 1 are still read');
@@ -290,8 +295,8 @@ test('export carries a schema version; import rejects missing, invalid and newer
     const r = await imp({ ...exp, schemaVersion: bad });
     assert.equal(r.status, 400); assert.match(r.json.error, /schemaVersion/);
   }
-  const newer = await imp({ ...exp, schemaVersion: 3 });
-  assert.equal(newer.status, 400); assert.match(newer.json.error, /schema 3.*up to 2/);
+  const newer = await imp({ ...exp, schemaVersion: 4 });
+  assert.equal(newer.status, 400); assert.match(newer.json.error, /schema 4.*up to 3/);
   assert.equal((await call('GET', '/api/shortcuts')).json.length, 2, 'the same file adds nothing again; rejected imports add nothing');
 });
 
@@ -593,18 +598,19 @@ function validate(schema, value, root = schema, at = '$') {
   if (schema.anyOf && !schema.anyOf.some(s => validate(s, value, root, at).length === 0)) errs.push(`${at}: matches none of anyOf`);
   return errs;
 }
-const SCHEMAS = Object.fromEntries([1, 2].map(v => [v, JSON.parse(fs.readFileSync(path.join(__dirname, `../schema/custom-shortcuts-v${v}.schema.json`), 'utf8'))]));
+const SCHEMAS = Object.fromEntries([1, 2, 3].map(v => [v, JSON.parse(fs.readFileSync(path.join(__dirname, `../schema/custom-shortcuts-v${v}.schema.json`), 'utf8'))]));
 
 test('a real export validates against the published schema; documented rules the schema states are enforced by it too', async (t) => {
   const { call } = await setup(t);
   await add(call, 'Full', 'https://full.example:8443/a?b=1', { comment: 'note', audience: 'everyone', hidden: true, icons: icons() });
   await add(call, 'Plain', 'http://plain.example/');
   const exp = (await call('GET', '/api/export')).json;
-  assert.deepEqual(validate(SCHEMAS[2], JSON.parse(JSON.stringify(exp))), []);
-  assert.equal(SCHEMAS[2].properties.schemaVersion.const, exp.schemaVersion, 'the schema file for the current version exists');
+  assert.deepEqual(validate(SCHEMAS[3], JSON.parse(JSON.stringify(exp))), []);
+  assert.equal(SCHEMAS[3].properties.schemaVersion.const, exp.schemaVersion, 'the schema file for the current version exists');
   // a file the application hands out without a host is valid too
-  const tpl = { format: 'custom-shortcuts', schemaVersion: 2, shortcuts: [{ title: 'T', urlTemplate: 'https://{host}:9000/' }] };
-  assert.deepEqual(validate(SCHEMAS[2], tpl), []);
+  const tpl = { format: 'custom-shortcuts', schemaVersion: 3, shortcuts: [{ title: 'T', urlTemplate: 'https://{host}:9000/', container: 'gitea' }] };
+  assert.deepEqual(validate(SCHEMAS[3], tpl), []);
+  assert.deepEqual(validate(SCHEMAS[2], { format: 'custom-shortcuts', schemaVersion: 2, shortcuts: [{ title: 'T', urlTemplate: 'https://{host}:9000/' }] }), []);
   // old files still validate against their own version
   assert.deepEqual(validate(SCHEMAS[1], { format: 'custom-shortcuts', schemaVersion: 1, shortcuts: [{ title: 'Old', url: 'https://o.example/' }] }), []);
   // what the schema rejects, the server rejects as well
@@ -613,13 +619,14 @@ test('a real export validates against the published schema; documented rules the
     { title: 'a', url: 'https://a.example/', audience: 'nobody' }, { title: 'a', url: 'https://a.example/', comment: 'x'.repeat(201) },
     { title: 'a', url: 'https://a.example/ x' },
     { title: 'a', url: 'https://a.example/', icons: { 16: PNG } }, { title: 'a' },
+    { title: 'a', url: 'https://a.example/', container: 'has space' }, { title: 'a', url: 'https://a.example/', container: '-x' },
   ];
   for (const sc of bad) {
-    const file = { format: 'custom-shortcuts', schemaVersion: 2, shortcuts: [sc] };
-    assert.notDeepEqual(validate(SCHEMAS[2], file), [], 'schema rejects ' + JSON.stringify(sc).slice(0, 60));
+    const file = { format: 'custom-shortcuts', schemaVersion: 3, shortcuts: [sc] };
+    assert.notDeepEqual(validate(SCHEMAS[3], file), [], 'schema rejects ' + JSON.stringify(sc).slice(0, 60));
     assert.equal((await call('POST', '/api/import', { body: file })).status, 400, 'server rejects ' + JSON.stringify(sc).slice(0, 60));
   }
-  assert.notDeepEqual(validate(SCHEMAS[2], { ...exp, schemaVersion: 1 }), [], 'a v2 file is not a v1 file');
+  assert.notDeepEqual(validate(SCHEMAS[3], { ...exp, schemaVersion: 2 }), [], 'a v3 file is not a v2 file');
 });
 
 // ---- what the desktop code needs: who sees what, new entries, desktop icons -------------------------------------------
@@ -674,4 +681,69 @@ test('icon files of shortcuts DSM already has stay until the next start, even af
   assert.equal(mine(), ICON_SIZES.length, 'deleted since: same');
   await restart();
   assert.equal(mine(), 0, 'after the next start DSM no longer has it, so the files are tidied away');
+});
+
+// ---- Docker containers, with the reverse proxy addresses that lead to them -----------------------------------------------
+const rule = (name, fqdn, backendHost, backendPort, { https = true, port = 443 } = {}) => ({ UUID: 'u-' + name, description: name, frontend: { fqdn, port, protocol: https ? 1 : 0 }, backend: { fqdn: backendHost, port: backendPort, protocol: 0 } });
+
+test('docker: containers with their published ports, and the reverse proxy rules that point at those ports', async (t) => {
+  const { call, dsm } = await setup(t);
+  assert.deepEqual((await call('GET', '/api/docker')).json, { available: false }, 'no Container Manager: said plainly, not an error');
+  dsm.docker = [
+    { name: 'gitea', image: 'gitea/gitea:latest', ports: [{ container_port: 22, host_port: 2222, type: 'tcp' }, { container_port: 3000, host_port: 3000, type: 'tcp' }] },
+    { name: 'wud', image: 'getwud/wud', ports: [{ container_port: 3000, host_port: 3005, type: 'tcp' }, { container_port: 3000, host_port: 3005, type: 'tcp' }] },
+    { name: 'dns', image: 'x/dns', ports: [{ container_port: 53, host_port: 53, type: 'udp' }] },
+    { name: 'batch', image: 'x/batch', status: 'exited' },
+    { name: 'netdata', image: 'x/netdata', host: true },
+  ];
+  dsm.proxy = [rule('gitea', 'Gitea.Example.com', 'localhost', 3000), rule('wud', 'wud.example.com', '127.0.0.1', 3005, { https: false, port: 8080 }),
+    rule('wud-again', 'wud2.example.com', 'localhost', 3005), rule('elsewhere', 'other.example.com', '192.168.1.9', 3005), rule('dsm', 'nas.example.com', 'localhost', 5001)];
+  const r = (await call('GET', '/api/docker')).json;
+  assert.equal(r.available, true); assert.equal(r.proxyOk, true);
+  const by = Object.fromEntries(r.containers.map(c => [c.name, c]));
+  assert.deepEqual(Object.keys(by), ['gitea', 'wud', 'dns', 'batch', 'netdata'], 'listed in DSM order');
+  assert.deepEqual(by.gitea.ports.map(p => [p.port, p.container, p.proxy.map(x => x.url)]), [[2222, 22, []], [3000, 3000, ['https://gitea.example.com/']]], 'host name lower-cased, https default port left out');
+  assert.deepEqual(by.wud.ports.length, 1, 'a port listed twice counts once');
+  assert.deepEqual(by.wud.ports[0].proxy, [{ url: 'http://wud.example.com:8080/', description: 'wud' }, { url: 'https://wud2.example.com/', description: 'wud-again' }], 'rules to this NAS only; the one that points to another machine is ignored');
+  assert.deepEqual(by.dns.ports, [], 'udp is not a web port'); assert.deepEqual(by.batch.ports, []); assert.equal(by.batch.running, false); assert.equal(by.gitea.running, true);
+  assert.equal(by.netdata.hostNetwork, true); assert.equal(by.gitea.image, 'gitea/gitea:latest');
+  assert.equal((await call('GET', '/api/docker', { as: 'usr' })).status, 403);
+  dsm.failProxy = true;
+  const noProxy = (await call('GET', '/api/docker')).json;
+  assert.equal(noProxy.proxyOk, false); assert.deepEqual(noProxy.containers[0].ports.map(p => p.port), [2222, 3000], 'ports still come back when the reverse proxy cannot be read');
+  assert.ok(dsm.calls.some(c => c.api === 'SYNO.Docker.Container' && c.method === 'get'));
+});
+
+test('a shortcut remembers the container it came from; it survives edits, export and import, and bad names are refused', async (t) => {
+  const { call } = await setup(t);
+  const id = await add(call, 'Gitea', 'https://gitea.example.com/', { container: 'gitea' });
+  assert.equal((await call('GET', '/api/shortcuts')).json[0].container, 'gitea');
+  assert.equal((await call('PUT', `/api/shortcuts/${id}`, { body: { title: 'Gitea 2', url: 'https://gitea.example.com/' } })).status, 200);
+  assert.equal((await call('GET', '/api/shortcuts')).json[0].container, 'gitea', 'an edit that does not mention it keeps it');
+  assert.equal((await call('PUT', `/api/shortcuts/${id}`, { body: { title: 'Gitea 2', url: 'https://gitea.example.com/', container: '' } })).status, 200);
+  assert.equal((await call('GET', '/api/shortcuts')).json[0].container, '', 'an empty one clears it');
+  await call('PUT', `/api/shortcuts/${id}`, { body: { title: 'Gitea 2', url: 'https://gitea.example.com/', container: 'gitea' } });
+  const exp = (await call('GET', '/api/export')).json;
+  assert.equal(exp.shortcuts[0].container, 'gitea');
+  assert.equal(exp.shortcuts[0].url, 'https://gitea.example.com/');
+  await call('DELETE', '/api/shortcuts');
+  const imp = await call('POST', '/api/import', { body: exp });
+  assert.deepEqual(imp.json.new, ['Gitea 2']); assert.equal((await call('GET', '/api/shortcuts')).json[0].container, 'gitea');
+  // upsert: the container of an existing shortcut can be filled in from a file
+  const plain = await add(call, 'Plain', 'https://plain.example/');
+  const up = await call('POST', '/api/import', { body: { format: 'custom-shortcuts', schemaVersion: 3, mode: 'upsert', shortcuts: [{ title: 'Plain', url: 'https://plain.example/', container: 'plain-app' }] } });
+  assert.deepEqual(up.json.updated, ['Plain']);
+  assert.equal((await call('GET', '/api/shortcuts')).json.find(x => x.id === plain).container, 'plain-app');
+  for (const bad of ['has space', '-x', 'a/b', 'x'.repeat(130), 5]) assert.equal((await call('POST', '/api/shortcuts', { body: { title: 'B', url: 'https://b.example/', container: bad } })).status, 400, 'refused: ' + bad);
+});
+
+test('reading a page can go through another address: the one the NAS can reach, not the published one', async (t) => {
+  const { call } = await setup(t);
+  const site = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html' }); r.end('<title>Via Page</title>'); });
+  await new Promise(r => site.listen(0, '127.0.0.1', r)); t.after(() => site.close());
+  const via = `http://127.0.0.1:${site.address().port}/`;
+  const r = await call('POST', '/api/fetch', { body: { url: 'https://nothing-listens-here.invalid/', via } });
+  assert.equal(r.status, 200); assert.equal(r.json.title, 'Via Page');
+  assert.equal((await call('POST', '/api/fetch', { body: { url: 'https://a.example/', via: 'ftp://x/' } })).status, 400);
+  assert.equal((await call('POST', '/api/fetch', { body: { url: 'https://a.example/', via: 5 } })).status, 400);
 });

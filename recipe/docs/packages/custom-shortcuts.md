@@ -22,7 +22,7 @@ Open **Custom Shortcuts** from the DSM main menu (administrators only).
 - **Count and filter:** the list shows how many shortcuts you have and a live filter over title, address and comment.
 - **Edit / Delete:** change or remove a shortcut at any time.
 - **Hide / Show:** tick one or more rows (the box at the top selects all) and use Show or Hide next to the selected count. A hidden shortcut stays in the list, dimmed and marked Hidden, but is not in the DSM menu.
-- **Clone** copies a shortcut; **Fetch title, comment and icon** in the form suggests values from the page (only when you click it); **Import > From DSM reverse proxy** lists the rules from Control Panel > Login Portal > Advanced > Reverse Proxy and adds the ones you pick.
+- **Clone** copies a shortcut; **Fetch title, comment and icon** in the form suggests values from the page (only when you click it); **Import > From Docker containers** lists the containers in Container Manager with their published ports; for each port the reverse proxy address that leads to it is offered first, then this NAS and the port. Containers that already have a shortcut are hidden unless you ask. **Import > From DSM reverse proxy** lists the rules from Control Panel > Login Portal > Advanced > Reverse Proxy and adds the ones you pick.
 - **Export / Import:** tick the shortcuts you want and use the Export menu next to the selected count: as is, or without host names. One shortcut works too. The file is versioned JSON with the icons included and loads on another NAS. Import previews what would change and can add, update matching or replace all. The format is documented and has a JSON Schema in the upstream repository.
 - **Settings** (the gear): a global switch for the menu and a `*` marker in menu titles.
 
