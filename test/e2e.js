@@ -269,7 +269,7 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
 <script>CustomShortcutsOpenPage(document.getElementById('f'), '${SESS.adm.token}');</script>` }));
     const f = host.frameLocator('#f');
     await host.goto(`http://127.0.0.1:${port}/host2.html`);
-    await f.locator('h1').filter({ hasText: "Custom Shortcuts can't open" }).waitFor();
+    await f.locator('h1').filter({ hasText: "Custom Shortcuts can’t open" }).waitFor();
     await f.locator('.route').waitFor(); assert.equal(await f.locator('.down').isVisible(), false);
     assert.match(await f.locator('.route').innerText(), /Access Control Profile/); assert.match(await f.locator('#code').innerText(), /HTTP 404/);
     // the page can open DSM's Login Portal > Applications settings for the user (through the desktop, as inside DSM)
@@ -296,6 +296,28 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   // --- opened without a token (not from DSM)
   const c = await browser.newContext(); const q = await c.newPage(); await q.goto(URL);
   await q.waitForSelector('#status:not([hidden])'); assert.match(await q.locator('#status').innerText(), /Open Custom Shortcuts from the DSM main menu/);
+
+  // --- the window follows the DSM language the desktop passes (l=fre / l=rus); an unknown one shows English
+  {
+    const fr = await browser.newContext(); await fr.addCookies([{ name: 'id', value: 'adm', url: URL }]); const f = await fr.newPage();
+    f.on('pageerror', e => problems.push('pageerror: ' + e.message)); f.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text()); });
+    await f.goto(URL + '#t=' + SESS.adm.token + '&l=fre');
+    await f.waitForFunction(() => !document.getElementById('add').disabled);
+    assert.equal((await f.locator('#add').innerText()).trim(), 'Ajouter un raccourci', 'buttons are French');
+    assert.equal(await f.locator('html').getAttribute('lang'), 'fr');
+    assert.match(await f.locator('#empty').innerText(), /Aucun raccourci/);
+    assert.equal(await f.locator('#filter').getAttribute('placeholder'), 'Filtrer par titre, adresse ou commentaire');
+    await f.click('#add'); await f.fill('#fUrl', 'example.com'); await f.locator('#fUrl').blur();
+    assert.match(await f.locator('#eUrl').innerText(), /doit commencer par http/, 'the validation message is French');
+    assert.equal((await f.locator('#editorTitle').innerText()).trim(), 'Ajouter un raccourci');
+    for (const [code, add] of [['rus', 'Добавить ярлык'], ['xyz', 'Add shortcut'], ['', 'Add shortcut']]) {
+      const g = await fr.newPage(); await g.goto(URL + '#t=' + SESS.adm.token + (code ? '&l=' + code : ''));
+      await g.waitForFunction(() => !document.getElementById('add').disabled);
+      assert.equal((await g.locator('#add').innerText()).trim(), add, 'language ' + (code || '(none)'));
+      await g.close();
+    }
+    await fr.close();
+  }
 
   assert.deepEqual(problems.filter(x => !/status of (400|502)/.test(x)), [], 'no console errors / CSP violations (the form never sends an invalid request)');
   console.log('E2E OK');

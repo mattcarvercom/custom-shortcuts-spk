@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0-1
+
+- The management window now follows the language of the signed-in DSM user: English, Chinese (Simplified), French, German, Italian, Japanese, Portuguese (Brazil), Russian and Spanish. Other DSM languages show English. This covers the window, its messages, the validation errors, the "can't open" page and the close and restart prompts. The translations are machine-made starting points; corrections are welcome as pull requests.
+- A test checks that every language has every text with the same placeholders, and that the page uses no text that does not exist.
+- Fixed: "Add all to desktop" with nothing to add said "Nothing to add.." (two periods).
+
 ## 1.1.1-1
 
 - Package Center now shows the description in all eight DSM languages. The translated descriptions were in the recipe but never reached the package (a semicolon in them cut the build's INFO generation short); they are fixed and the build checks for them.

@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Unit tests (Node 22, mock DSM)
-        run: docker run --rm -v "$PWD:/w" -w /w node:22-bookworm node --test test/server.test.js
+        run: docker run --rm -v "$PWD:/w" -w /w node:22-bookworm node --test test/server.test.js test/i18n.test.js
 
   build:
     name: build

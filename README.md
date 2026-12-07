@@ -47,6 +47,12 @@ Download the `.spk` from [Releases](https://github.com/mattcarvercom/custom-shor
 
 Because the shortcuts are entries of this one package, removing the package removes them all. The list itself is kept in `/volume1/@appdata/custom-shortcuts` and comes back if you reinstall; delete that folder to remove it for good.
 
+## Languages
+
+The management window, its messages and the "can't open" page follow the language of the signed-in DSM user: English, Chinese (Simplified), French, German, Italian, Japanese, Portuguese (Brazil), Russian and Spanish. DSM languages that are not translated show English. The same eight appear in the Package Center description.
+
+The window's texts are one file per language in `src/web/lang/` (`enu.js` is the source of truth); DSM's own texts (the close and restart prompts) are in `src/app/texts/<language>/strings`, and the "can't open" page's in `src/app/unavailable-text.js`. The translations are machine-made starting points. To correct one, change the text in the language's file and open a pull request; `node --test test/i18n.test.js` checks that every language has every text with the same `{placeholders}`. To add a language, copy `enu.js`, register its three-letter DSM code in `src/server.js`, `src/web/index.html`, `src/web/i18n.js`, the Makefile and the test.
+
 ## Build
 
 The package is a [SynoCommunity spksrc](https://github.com/SynoCommunity/spksrc) recipe (`recipe/spk/custom-shortcuts`), so these SPKs are the ones SynoCommunity builds. CI does exactly this; by hand you need Docker:
@@ -63,6 +69,7 @@ docker run --rm -v "$PWD:/spksrc" -w /spksrc/spk/custom-shortcuts ghcr.io/synoco
 
 ```sh
 node --test test/server.test.js        # API, DSM session checks, file modes (Node 22.13+; uses a mock DSM)
+node --test test/i18n.test.js          # every language has every text, with the same placeholders
 npm i --no-save playwright && node test/e2e.js   # drives the real page in Chromium
 ```
 
