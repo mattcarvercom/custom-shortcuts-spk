@@ -2,6 +2,8 @@
 
 # Custom Shortcuts for DSM
 
+> **Install from the package source:** [mattcarvercom.github.io/packages](https://mattcarvercom.github.io/packages/) has the setup steps and every package, with update notices in Package Center.
+
 Add your own shortcuts to the **DSM main menu**: your router, a self-hosted app, a dashboard, anything with a web address. A window in DSM lets administrators add, edit and remove shortcuts and give each one an icon. **Uninstalling the package removes every shortcut it created.**
 
 - **Manage them in DSM.** Open *Custom Shortcuts* from the main menu: add a title, address, icon and an optional comment (upload any image, or use a colored letter tile). No files to edit, no rebuilding.
