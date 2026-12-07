@@ -59,7 +59,7 @@ test('the page and the scripts only use keys that exist, and every key is used',
   const used = new Set();
   for (const m of html.matchAll(/data-i(?:-title|-aria|-ph|-tip)?="([^"]+)"/g)) { assert.ok(keys.has(m[1]), 'index.html uses unknown key ' + m[1]); used.add(m[1]); }
   for (const m of app.matchAll(/\bTN?\(\s*'([^']+)'/g)) { assert.ok(keys.has(m[1]), 'app.js uses unknown key ' + m[1]); used.add(m[1]); }
-  for (const m of app.matchAll(/'((?:err|why|note|proxy|v|sug|aud|hidden|icon|ed|row|set|desk|imp|mode|apply|start|fetch|docker)\.[a-z0-9.]+)'/g)) { if (keys.has(m[1])) used.add(m[1]); }
+  for (const m of app.matchAll(/'((?:err|why|note|proxy|v|sug|aud|hidden|icon|ed|row|set|desk|imp|mode|apply|start|fetch|docker|empty)\.[a-z0-9.]+)'/g)) { if (keys.has(m[1])) used.add(m[1]); }
   for (const m of valid.matchAll(/'(v\.[a-z.]+)'/g)) used.add(m[1]);
   for (const k of keys) if (!used.has(k)) assert.fail('key ' + k + ' is not used anywhere');
 });

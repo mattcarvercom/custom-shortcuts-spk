@@ -43,7 +43,7 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
     const page = await ctx.newPage();
     page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text()); });
     page.on('pageerror', e => problems.push('pageerror: ' + e.message));
-    page.on('dialog', d => d.accept());
+    page.on('dialog', d => { if (global.__decline) { global.__asked = d.message(); d.dismiss(); } else d.accept(); });
     await page.goto(URL + '#t=' + SESS[who].token);
     return page;
   }
@@ -53,6 +53,15 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   let p = await open('adm');
   await p.waitForFunction(() => !document.getElementById('add').disabled);
   assert.equal(await p.locator('#empty').isVisible(), true, 'empty state');
+  assert.equal(await p.locator('#deleteAll').count(), 0, 'Settings has no Delete all any more');
+  assert.equal(await p.locator('#filter').isVisible(), false, 'no filter while there is nothing to filter');
+  assert.equal(await p.locator('#selAll').isVisible(), false, 'no select all either');
+  assert.equal((await p.locator('#empty h2').innerText()), 'No shortcuts yet');
+  assert.deepEqual(await p.locator('#empty .emptyact b').allInnerTexts(), ['From Docker containers', 'From DSM reverse proxy', 'From a file', 'Add shortcut'], 'the ways to start, as buttons');
+  assert.doesNotMatch(await p.innerText('#empty'), /\u2014/, 'no em dashes');
+  const box = await p.locator('#empty').boundingBox(), kids = await p.locator('#empty > *').evaluateAll(n => [n[0].getBoundingClientRect().top, n[n.length - 1].getBoundingClientRect().bottom]);
+  assert.ok(Math.abs((kids[0] + kids[1]) / 2 - (box.y + box.height / 2)) < 4, 'the block is centered in the window');
+  await p.click('.emptyact:has-text("Add shortcut")'); await p.waitForSelector('#editor[open]'); await p.keyboard.press('Escape');
   assert.equal(p.url().includes('#t='), false, 'token removed from the address bar');
   await p.click('#add'); await p.fill('#fTitle', 'Gitea'); await p.fill('#fComment', 'Git hosting'); await p.fill('#fUrl', 'https://gitea.example/');
   await p.click('#save');                                   // no icon chosen -> letter tile
@@ -94,6 +103,7 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   const exported = path.join(dir, 'export.json'); await dl.saveAs(exported);
   assert.equal(JSON.parse(fs.readFileSync(exported)).shortcuts.length, 1);
   await p.click('.item button[aria-label="Delete"]'); await p.waitForSelector('#empty:not([hidden])');
+  assert.equal(await p.locator('#filter').isVisible(), false, 'the filter goes away again with the last shortcut');
   assert.equal(cfg()['.url'], undefined);
   await importFrom(p, exported);
   await p.waitForFunction(() => !document.getElementById('importGo').disabled);      // the preview says one new shortcut
@@ -138,6 +148,13 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
   assert.match(await p.locator('#count').innerText(), /1 hidden/);
   await p.click('#selShow'); await p.waitForSelector('.item:not(.hidden)'); await p.uncheck('#selAll');
   assert.equal(Object.keys(cfg()['.url']).length, 1);
+  // the buttons for the selection, in order; Delete asks first and can be declined
+  await p.locator('.item input.pick').first().check();
+  assert.deepEqual(await p.locator('#bulk > button, #bulk > .menuwrap > button').evaluateAll(b => b.map(x => x.id)), ['selShow', 'selHide', 'selDesktop', 'selDelete', 'selExport']);
+  global.__decline = true;
+  const before = await p.locator('.item').count(); await p.click('#selDelete'); await p.waitForTimeout(300); global.__decline = false;
+  assert.match(global.__asked, /Delete this shortcut\?/); assert.equal(await p.locator('.item').count(), before, 'declined: nothing deleted');
+  await p.uncheck('#selAll').catch(() => {}); await p.locator('.item input.pick:checked').first().uncheck().catch(() => {});
   // clone: the form opens with a copy (title + ' copy', same address selected for replacing), icons carried over
   await p.click('.item button[aria-label^="Clone"]'); await p.waitForFunction(() => document.getElementById('fTitle').value === 'Gitea Git copy'); assert.equal(await p.inputValue('#fTitle'), 'Gitea Git copy');
   assert.equal(await p.evaluate(() => document.activeElement.id), 'fUrl');
@@ -233,22 +250,35 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
       { name: 'old-app', image: 'x/old', ports: [{ container_port: 80, host_port: 8099, type: 'tcp' }] },
       { name: 'worker', image: 'x/worker', ports: [] });
     PROXY.push({ UUID: 'g', description: 'gitea', frontend: { fqdn: 'git.lan.test', port: 443, protocol: 1 }, backend: { fqdn: 'localhost', port: 3000 } },
+      { UUID: 'o', description: 'old', frontend: { fqdn: 'old.lan.test', port: 443, protocol: 1 }, backend: { fqdn: 'localhost', port: 8099 } },
       { UUID: 'w', description: 'wud', frontend: { fqdn: 'wud.lan.test', port: 443, protocol: 1 }, backend: { fqdn: 'localhost', port: 3005 } });
     // a shortcut that is already there for old-app (remembered by container name)
     await p.evaluate(async (tok) => { await fetch('api/shortcuts', { method: 'POST', credentials: 'same-origin', headers: { 'X-SYNO-TOKEN': tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Old', url: 'http://elsewhere.lan:8099/', container: 'old-app' }) }); }, SESS.adm.token);
     await p.goto('about:blank'); await p.goto(URL + '#t=' + SESS.adm.token); await p.waitForFunction(() => !document.getElementById('add').disabled);
-    await p.click('#import'); await p.click('#importDockerBtn'); await p.waitForSelector('#dockerList input');
-    assert.equal(await p.locator('#dockerList input[type=checkbox]').count(), 2, 'only web ports of containers without a shortcut: gitea 3000 and wud');
-    assert.match(await p.innerText('#dockerList'), /Gitea/); assert.doesNotMatch(await p.innerText('#dockerList'), /Old App|Worker|2222/);
+    await p.click('#import'); await p.click('#importDockerBtn'); await p.waitForSelector('#dockerList .dockerrow');
+    assert.equal(await p.locator('#dockerList .dockerrow').count(), 2, 'one row per container that has a web address: gitea and wud (old-app has a shortcut, worker has no port)');
+    const gitea = p.locator('#dockerList .dockerrow', { hasText: 'Gitea' });
+    assert.equal(await gitea.count(), 1, 'a container with several ports is still one row');
+    assert.deepEqual(await gitea.locator('.dockerports .port').allInnerTexts(), ['3000 → 3000', '2222 → 22'], 'the port the address uses comes first, then the rest');
+    await gitea.locator('select').selectOption({ index: 1 });
+    assert.deepEqual(await gitea.locator('.dockerports .port').allInnerTexts(), ['2222 → 22', '3000 → 3000'], 'the order follows the chosen address');
+    await gitea.locator('select').selectOption({ index: 0 });
+    assert.match(await gitea.locator('.dockerports .port.noweb').getAttribute('title'), /No web page answered on port 2222/, 'a struck-through port says why on hover');
+    assert.equal(await gitea.locator('.dockerports .port:not(.noweb)').first().getAttribute('title'), null);
+    assert.doesNotMatch(await p.innerText('#dockerList'), /Old App|Worker/);
     assert.match(await p.innerText('#dockerShowAddedText'), /\(1\)/, 'one container is already added');
-    const opts = await p.locator('#dockerList select option').allInnerTexts();
-    assert.deepEqual(opts.slice(0, 2), ['https://git.lan.test/ (reverse proxy: gitea)', opts[1]], 'the reverse proxy address is the first choice'); assert.match(opts[1], /^http:\/\/127\.0\.0\.1:\d+:3000\/ \(this NAS, port 3000\)$|^http:\/\/[^ ]+:3000\/ \(this NAS/);
+    const opts = await gitea.locator('select option').allInnerTexts();
+    assert.equal(opts[0], 'https://git.lan.test/', 'the reverse proxy address is the first choice, shown as a plain address');
+    assert.match(opts[1], /^http:\/\/[^ ]+:2222\/$/, 'a port nothing answers on is last, as a plain address');
     await p.check('#dockerShowAdded'); assert.match(await p.innerText('#dockerList'), /Already added/);
-    assert.equal(await p.locator('#dockerList input[type=checkbox]:not(:disabled)').count(), 2, 'an added container cannot be picked again');
-    await p.check('#dockerShowAll'); assert.match(await p.innerText('#dockerList'), /Worker[\s\S]*no published port/); assert.match(await p.innerText('#dockerList'), /Gitea \(2222\)/);
+    assert.equal(await p.locator('#dockerList .dockerrow input:not(:disabled)').count(), 2, 'an added container cannot be picked again');
+    await p.check('#dockerShowAll'); assert.match(await p.innerText('#dockerList'), /Worker[\s\S]*no published port/);
+    assert.equal(await p.locator('.dockerrow.quiet', { hasText: 'Worker' }).count(), 1, 'rows without a web page are muted');
+    assert.equal(await p.locator('.dockerrow.quiet', { hasText: 'Gitea' }).count(), 0, 'web rows are not');
     await p.uncheck('#dockerShowAll'); await p.uncheck('#dockerShowAdded');
-    await p.locator('label.switch:has(#dockerFetch)').click();
-    await p.check('#dockerAll'); await p.click('#dockerGo');
+    assert.equal((await p.innerText('#dockerGo')).trim(), 'Add selected', 'no count while nothing is ticked');
+    await p.locator('#dockerList .dockerrow input').first().check(); assert.equal((await p.innerText('#dockerGo')).trim(), 'Add selected (1)');
+    await p.check('#dockerAll'); assert.equal((await p.innerText('#dockerGo')).trim(), 'Add selected (2)'); await p.click('#dockerGo');
     await p.waitForFunction((n) => document.querySelectorAll('.item').length === n, before + 3);
     const got = await p.evaluate(async (tok) => (await (await fetch('api/shortcuts', { credentials: 'same-origin', headers: { 'X-SYNO-TOKEN': tok } })).json()).map(x => [x.title, x.url, x.container]), SESS.adm.token);
     assert.ok(got.some(x => x[1] === 'https://git.lan.test/' && x[2] === 'gitea'), 'gitea got its reverse proxy address and remembers the container');
@@ -259,13 +289,13 @@ const nameOf = (pg) => pg.locator('.item .name').evaluate(e => [...e.childNodes]
     await p.waitForFunction((n) => document.querySelectorAll('.item').length === n, before);
     DOCKER.length = 0; PROXY.length = 0;
   }
-  // delete all: from Settings, only after a confirmation
-  await p.evaluate(() => { window.__confirm = window.confirm; window.confirm = () => false; }); await p.click('#settings'); await p.click('#deleteAll'); await p.evaluate(() => { window.confirm = window.__confirm; });
-  await p.evaluate(() => document.getElementById('settingsDlg').close());
-  assert.ok(await p.locator('.item').count() > 0, 'cancelling the confirmation deletes nothing');
   const had = await p.locator('.item').count();
-  await p.click('#settings'); await p.click('#deleteAll');
-  await p.waitForSelector('#empty:not([hidden])'); assert.equal(cfg()['.url'], undefined); assert.ok(had > 0);
+  // select all, then Delete: one request for all of them, and the cover (busy) is gone again afterwards
+  await p.check('#selAll'); await p.click('#selDelete');
+  await p.waitForSelector('#empty:not([hidden])'); assert.equal(await p.locator('#busy').isVisible(), false, 'the cover is gone'); assert.equal(cfg()['.url'], undefined); assert.ok(had > 0);
+  assert.match(await p.innerText('#status'), /Deleted \d+ shortcuts?\./);
+  for (const n of ['Gone', 'Gone two']) { await p.click('#add'); await p.fill('#fTitle', n); await p.fill('#fUrl', 'https://' + n.replace(' ', '') + '.example/'); await p.click('#save'); await p.waitForFunction((k) => document.querySelectorAll('.item').length === k, n === 'Gone' ? 1 : 2); }
+  await p.check('#selAll'); await p.click('#selDelete'); await p.waitForSelector('#empty:not([hidden])'); assert.equal(cfg()['.url'], undefined);
   // put something back so the window checks below still have shortcuts to work with
   for (const n of ['Again', 'Again two']) { await p.click('#add'); await p.fill('#fTitle', n); await p.fill('#fUrl', 'https://' + n.replace(' ', '') + '.example/'); await p.click('#save'); await p.waitForFunction((k) => [...document.querySelectorAll('.item .name')].some(e => e.textContent.startsWith(k)), n); }
   // --- inside the DSM window: changes only raise a notice; Update menu asks the desktop code to restart the package once

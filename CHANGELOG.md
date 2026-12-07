@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.1-1
+
+- **Import > From Docker containers** is now a wide table with one row per container (it used to list a container once per port). Columns: icon and title, address, ports (NAS port → container port). The address is a reverse proxy rule that leads to one of its ports; without one, this NAS and a port that answers with a web page. The other choices are in the address list as plain addresses, and the header box selects every row. The button shows how many are ticked.
+- When the dialog opens, each published port that no reverse proxy rule leads to is tested for a web page (loopback, headers only, 2.5 seconds). Services that answer with data or nothing (APIs, MCP servers, SSH, sync ports) are muted and hidden unless you ask. Redirects and sign-in challenges count as web servers.
+- Every web row is read as soon as the list is up (8 at a time, short time limits) for its page's title, comment and icon, which show in the table. A container image's own icon or logo label is tried first. The dialog keeps its size while the rows arrive. The "Read each address" switch is gone: reading is always on.
+- A port number is no longer added to saved titles.
+- The buttons for selected shortcuts are Show, Hide, Send to desktop, Delete (with a confirmation) and Export. Delete is new.
+- Delete for several shortcuts is one request that takes one pass over DSM's privilege rules, instead of one pass per shortcut (25 deletions took about 20 seconds). While it runs, a translucent cover with a spinner says what is happening.
+- With no shortcuts, the select-all box, the filter and the selection bar are hidden, and the start screen lists ways to begin (Import > From Docker containers, From DSM reverse proxy, From a file, Add shortcut) with the button names in bold.
+- Reading a page through a container's own port now sends the address you use as the Host name, so servers that only answer to their own name (such as Paperless, which gave "Bad Request (400)") return their real page. A page that still answers with an error status no longer suggests a title or comment.
+- The Docker table's ports are ordered (the port the shortcut will use, other web ports, then the rest), and a struck-through port explains itself on hover.
+- The empty list is a centered start screen with four buttons (From Docker containers, From DSM reverse proxy, From a file, Add shortcut), each with one line of help. The Delete all button in Settings is gone: select all, then Delete (with its confirmation) does the same.
+- All nine languages cover the new texts.
+
 ## 1.3.0-1
 
 - **Import > From Docker containers** lists the containers in Container Manager, one row per published port. Where a DSM reverse proxy rule leads to the port, that address is offered first (a container can have several), then this NAS and the port. The page's title, comment and icon are read from the container's own port on the NAS, so it works when the published address cannot be reached from the NAS. Select all imports every web container at once.

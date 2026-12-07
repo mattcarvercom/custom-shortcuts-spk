@@ -30,7 +30,7 @@ function mockDsm(state) {
         }
         if (ok && s.is_admin && form.get('api') === 'SYNO.Docker.Container') {
           if (!state.docker) return res.end(JSON.stringify({ success: false, error: { code: 117 } }));
-          if (form.get('method') === 'list') return res.end(JSON.stringify({ success: true, data: { containers: state.docker.map(c => ({ name: c.name, image: c.image, status: c.status || 'running' })) } }));
+          if (form.get('method') === 'list') return res.end(JSON.stringify({ success: true, data: { containers: state.docker.map(c => ({ name: c.name, image: c.image, status: c.status || 'running', Labels: c.labels || {} })) } }));
           if (form.get('method') === 'get') { const c = state.docker.find(x => x.name === form.get('name')); return res.end(JSON.stringify(c ? { success: true, data: { profile: { port_bindings: c.ports || [], use_host_network: !!c.host } } } : { success: false, error: { code: 100 } })); }
         }
         if (ok && s.is_admin && form.get('method') === 'get' && form.get('api') === 'SYNO.Core.AppPriv.Rule') {
@@ -642,18 +642,36 @@ test('entries that are new in the menu are reported once for the highlight; read
   assert.equal((await call('GET', '/api/menu')).json.fresh.length, 3, 'imported visible ones count, hidden ones do not');
 });
 
-test('delete all removes every shortcut, its icons and its privilege rules; administrators only', async (t) => {
+test('delete several at once: one request, one pass over the rules; unknown numbers are ignored; administrators only', async (t) => {
   const { call, dsm, images, config } = await setup(t);
-  const a = await add(call, 'A', 'https://a.example/', { icons: icons() }), b = await add(call, 'B', 'https://b.example/', { audience: 'everyone' });
-  assert.ok(dsm.rules.size >= 2);
-  assert.equal((await call('DELETE', '/api/shortcuts', { as: 'usr' })).status, 403);
-  assert.equal((await call('GET', '/api/shortcuts')).json.length, 2, 'a non-administrator changed nothing');
-  const r = await call('DELETE', '/api/shortcuts'); assert.deepEqual(r.json, { deleted: 2 });
-  assert.deepEqual((await call('GET', '/api/shortcuts')).json, []);
-  assert.equal(dsm.rules.size, 0, 'the rules for both shortcuts are gone');
-  assert.equal(config()['.url'], undefined);
-  assert.deepEqual(images().filter(f => /^s\d+_/.test(f)), []);
-  void a; void b;
+  const a = await add(call, 'A', 'https://a.example/', { icons: icons() }), b = await add(call, 'B', 'https://b.example/', { audience: 'everyone' }), c = await add(call, 'C', 'https://c.example/');
+  assert.equal((await call('POST', '/api/shortcuts/delete', { body: { ids: [a, b] }, as: 'usr' })).status, 403);
+  for (const bad of [{}, { ids: [] }, { ids: ['1'] }, { ids: [0] }, { ids: [1.5] }]) assert.equal((await call('POST', '/api/shortcuts/delete', { body: bad })).status, 400);
+  const r = await call('POST', '/api/shortcuts/delete', { body: { ids: [a, b, b, 99999] } });
+  assert.deepEqual(r.json, { deleted: 2 });
+  assert.deepEqual((await call('GET', '/api/shortcuts')).json.map(x => x.id), [c], 'only the others remain');
+  assert.equal(dsm.rules.size, 1, 'the rules of the two deleted ones are gone, the third stays');
+  assert.deepEqual(images().filter(f => new RegExp('^s' + a + '_').test(f)), [], 'its icon files are gone');
+  const last = await call('POST', '/api/shortcuts/delete', { body: { ids: [c] } });
+  assert.deepEqual(last.json, { deleted: 1 }); assert.equal(dsm.rules.size, 0); assert.equal(config()['.url'], undefined);
+});
+
+test('reading a page through another address sends the real host name; an error page suggests nothing', async (t) => {
+  const { call } = await setup(t);
+  const seen = [];
+  const site = await listen((req, res) => {
+    seen.push(req.headers.host);
+    if (req.headers.host !== 'app.example.com') { res.writeHead(400, { 'Content-Type': 'text/html' }); return res.end('<title>Bad Request (400)</title><meta name="description" content="nope">'); }
+    res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<title>App</title>');
+  });
+  t.after(() => { site.closeAllConnections(); site.close(); });
+  const via = `http://127.0.0.1:${site.address().port}/`;
+  const ok = await call('POST', '/api/fetch', { body: { url: 'https://app.example.com/', via } });
+  assert.equal(ok.json.title, 'App'); assert.ok(seen.includes('app.example.com'), 'the page was asked for under its own name');
+  const wrong = await call('POST', '/api/fetch', { body: { url: 'https://other.example.com/', via } });
+  assert.equal(wrong.json.title, '', 'a 400 page gives no title'); assert.equal(wrong.json.comment, '', 'and no comment'); assert.match(wrong.json.notes.join(' '), /error \(400\)/);
+  const plain = await call('POST', '/api/fetch', { body: { url: via } });
+  assert.equal(plain.json.title, '', 'without via the host is the address itself, which this site refuses');
 });
 
 test('icon files of shortcuts DSM already has stay until the next start, even after hiding or deleting; a restart tidies them', async (t) => {
@@ -686,31 +704,46 @@ test('icon files of shortcuts DSM already has stay until the next start, even af
 // ---- Docker containers, with the reverse proxy addresses that lead to them -----------------------------------------------
 const rule = (name, fqdn, backendHost, backendPort, { https = true, port = 443 } = {}) => ({ UUID: 'u-' + name, description: name, frontend: { fqdn, port, protocol: https ? 1 : 0 }, backend: { fqdn: backendHost, port: backendPort, protocol: 0 } });
 
-test('docker: containers with their published ports, and the reverse proxy rules that point at those ports', async (t) => {
+const freePort = async () => { const srv = await listen(() => {}); const p = srv.address().port; await new Promise(r => srv.close(r)); return p; };
+
+test('docker: one entry per container with its ports; reverse proxy rules that lead to a port; ports are tested for a web page', async (t) => {
   const { call, dsm } = await setup(t);
   assert.deepEqual((await call('GET', '/api/docker')).json, { available: false }, 'no Container Manager: said plainly, not an error');
+  const page = await listen((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); r.end('<title>x</title>'); });
+  const api = await listen((q, r) => { r.writeHead(200, { 'Content-Type': 'application/json' }); r.end('{}'); });
+  const login = await listen((q, r) => { r.writeHead(302, { Location: '/login' }); r.end(); });
+  const basic = await listen((q, r) => { r.writeHead(401, { 'WWW-Authenticate': 'Basic realm="x"' }); r.end(); });
+  const proxied = await listen((q, r) => { r.writeHead(200, { 'Content-Type': 'application/json' }); r.end('{}'); });   // not a page, but a rule leads here
+  t.after(() => { for (const x of [page, api, login, basic, proxied]) { x.closeAllConnections?.(); x.close(); } });
+  const P = (x) => x.address().port, shut = await freePort();
   dsm.docker = [
-    { name: 'gitea', image: 'gitea/gitea:latest', ports: [{ container_port: 22, host_port: 2222, type: 'tcp' }, { container_port: 3000, host_port: 3000, type: 'tcp' }] },
-    { name: 'wud', image: 'getwud/wud', ports: [{ container_port: 3000, host_port: 3005, type: 'tcp' }, { container_port: 3000, host_port: 3005, type: 'tcp' }] },
-    { name: 'dns', image: 'x/dns', ports: [{ container_port: 53, host_port: 53, type: 'udp' }] },
-    { name: 'batch', image: 'x/batch', status: 'exited' },
+    { name: 'gitea', image: 'gitea/gitea:latest', labels: { 'org.example.icon': 'https://example.com/g.png', 'com.docker.compose.project': 'gitea' }, ports: [{ container_port: 22, host_port: shut, type: 'tcp' }, { container_port: 3000, host_port: P(proxied), type: 'tcp' }, { container_port: 3001, host_port: P(page), type: 'tcp' }] },
+    { name: 'svc', image: 'x/svc', labels: { icon: 'file:///etc/passwd' }, ports: [{ container_port: 8000, host_port: P(api), type: 'tcp' }, { container_port: 8000, host_port: P(api), type: 'tcp' }] },
+    { name: 'redirector', image: 'x/r', ports: [{ container_port: 80, host_port: P(login), type: 'tcp' }] },
+    { name: 'secured', image: 'x/s', ports: [{ container_port: 80, host_port: P(basic), type: 'tcp' }] },
+    { name: 'dns', image: 'x/dns', ports: [{ container_port: 53, host_port: P(page), type: 'udp' }] },
+    { name: 'batch', image: 'x/batch', status: 'exited', ports: [{ container_port: 80, host_port: P(page), type: 'tcp' }] },
     { name: 'netdata', image: 'x/netdata', host: true },
   ];
-  dsm.proxy = [rule('gitea', 'Gitea.Example.com', 'localhost', 3000), rule('wud', 'wud.example.com', '127.0.0.1', 3005, { https: false, port: 8080 }),
-    rule('wud-again', 'wud2.example.com', 'localhost', 3005), rule('elsewhere', 'other.example.com', '192.168.1.9', 3005), rule('dsm', 'nas.example.com', 'localhost', 5001)];
+  dsm.proxy = [rule('gitea', 'Gitea.Example.com', 'localhost', P(proxied)), rule('gitea-alt', 'git.example.com', '127.0.0.1', P(proxied), { https: false, port: 8080 }),
+    rule('elsewhere', 'other.example.com', '192.168.1.9', P(page)), rule('dsm', 'nas.example.com', 'localhost', 5001)];
   const r = (await call('GET', '/api/docker')).json;
   assert.equal(r.available, true); assert.equal(r.proxyOk, true);
   const by = Object.fromEntries(r.containers.map(c => [c.name, c]));
-  assert.deepEqual(Object.keys(by), ['gitea', 'wud', 'dns', 'batch', 'netdata'], 'listed in DSM order');
-  assert.deepEqual(by.gitea.ports.map(p => [p.port, p.container, p.proxy.map(x => x.url)]), [[2222, 22, []], [3000, 3000, ['https://gitea.example.com/']]], 'host name lower-cased, https default port left out');
-  assert.deepEqual(by.wud.ports.length, 1, 'a port listed twice counts once');
-  assert.deepEqual(by.wud.ports[0].proxy, [{ url: 'http://wud.example.com:8080/', description: 'wud' }, { url: 'https://wud2.example.com/', description: 'wud-again' }], 'rules to this NAS only; the one that points to another machine is ignored');
-  assert.deepEqual(by.dns.ports, [], 'udp is not a web port'); assert.deepEqual(by.batch.ports, []); assert.equal(by.batch.running, false); assert.equal(by.gitea.running, true);
-  assert.equal(by.netdata.hostNetwork, true); assert.equal(by.gitea.image, 'gitea/gitea:latest');
+  assert.deepEqual(Object.keys(by), ['gitea', 'svc', 'redirector', 'secured', 'dns', 'batch', 'netdata'], 'one entry per container, in DSM order');
+  const g = Object.fromEntries(by.gitea.ports.map(p => [p.container, p]));
+  assert.deepEqual(g[3000].proxy.map(x => x.url), ['https://gitea.example.com/', 'http://git.example.com:8080/'], 'both rules to this port, host lower-cased, default port left out');
+  assert.equal(g[3000].web, true, 'a port a rule leads to counts as web without being tested');
+  assert.equal(g[3001].web, true, 'a page answers'); assert.deepEqual(g[3001].proxy, [], 'the rule that points to another machine is ignored');
+  assert.equal(g[22].web, false, 'nothing listens there'); assert.equal(by.gitea.icon, 'https://example.com/g.png', 'an icon label with a web address');
+  assert.equal(by.svc.ports.length, 1, 'a port listed twice counts once'); assert.equal(by.svc.ports[0].web, false, 'JSON is not a web page'); assert.equal(by.svc.icon, '', 'only http(s) icon labels');
+  assert.equal(by.redirector.ports[0].web, true, 'a redirect is a web server'); assert.equal(by.secured.ports[0].web, true, 'a sign-in challenge is a web server');
+  assert.deepEqual(by.dns.ports, [], 'udp is not a web port'); assert.equal(by.batch.running, false); assert.equal(by.batch.ports[0].web, null, 'a stopped container is not tested');
+  assert.equal(by.netdata.hostNetwork, true); assert.equal(by.gitea.image, 'gitea/gitea:latest'); assert.equal(by.gitea.ports[0].scheme, 'http');
   assert.equal((await call('GET', '/api/docker', { as: 'usr' })).status, 403);
   dsm.failProxy = true;
   const noProxy = (await call('GET', '/api/docker')).json;
-  assert.equal(noProxy.proxyOk, false); assert.deepEqual(noProxy.containers[0].ports.map(p => p.port), [2222, 3000], 'ports still come back when the reverse proxy cannot be read');
+  assert.equal(noProxy.proxyOk, false); assert.equal(noProxy.containers[0].ports.find(p => p.container === 3001).web, true, 'ports are still tested when the reverse proxy cannot be read');
   assert.ok(dsm.calls.some(c => c.api === 'SYNO.Docker.Container' && c.method === 'get'));
 });
 
@@ -726,7 +759,7 @@ test('a shortcut remembers the container it came from; it survives edits, export
   const exp = (await call('GET', '/api/export')).json;
   assert.equal(exp.shortcuts[0].container, 'gitea');
   assert.equal(exp.shortcuts[0].url, 'https://gitea.example.com/');
-  await call('DELETE', '/api/shortcuts');
+  await call('POST', '/api/shortcuts/delete', { body: { ids: [id] } });
   const imp = await call('POST', '/api/import', { body: exp });
   assert.deepEqual(imp.json.new, ['Gitea 2']); assert.equal((await call('GET', '/api/shortcuts')).json[0].container, 'gitea');
   // upsert: the container of an existing shortcut can be filled in from a file
@@ -746,4 +779,21 @@ test('reading a page can go through another address: the one the NAS can reach, 
   assert.equal(r.status, 200); assert.equal(r.json.title, 'Via Page');
   assert.equal((await call('POST', '/api/fetch', { body: { url: 'https://a.example/', via: 'ftp://x/' } })).status, 400);
   assert.equal((await call('POST', '/api/fetch', { body: { url: 'https://a.example/', via: 5 } })).status, 400);
+  assert.equal((await call('POST', '/api/fetch', { body: { url: 'https://a.example/', via, iconUrl: 'ftp://x/i.png' } })).status, 400);
+  assert.equal((await call('POST', '/api/fetch', { body: { url: 'https://a.example/', via, quick: 'yes' } })).status, 400);
+});
+
+test('an icon the image names comes first, and is still used when the page does not answer', async (t) => {
+  const { call } = await setup(t);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  const site = http.createServer((q, r) => { if (q.url === '/label.png') { r.writeHead(200, { 'Content-Type': 'image/png' }); return r.end(png); } r.writeHead(200, { 'Content-Type': 'text/html' }); r.end('<title>Svc</title>'); });
+  await new Promise(r => site.listen(0, '127.0.0.1', r)); t.after(() => { site.closeAllConnections(); site.close(); });
+  const base = `http://127.0.0.1:${site.address().port}`;
+  const a = await call('POST', '/api/fetch', { body: { url: base + '/', iconUrl: base + '/label.png' } });
+  assert.equal(a.json.title, 'Svc'); assert.equal(a.json.icon.source, 'image label'); assert.match(a.json.icon.dataUrl, /^data:image\/png;base64,/);
+  const dead = await freePort();
+  const b = await call('POST', '/api/fetch', { body: { url: `http://127.0.0.1:${dead}/`, iconUrl: base + '/label.png' } });
+  assert.equal(b.status, 200); assert.equal(b.json.icon.source, 'image label'); assert.equal(b.json.title, '', 'no page, but the icon');
+  const c = await call('POST', '/api/fetch', { body: { url: `http://127.0.0.1:${dead}/`, iconUrl: base + '/missing.png' } });
+  assert.equal(c.status, 502, 'neither the page nor the icon: an error as before');
 });
