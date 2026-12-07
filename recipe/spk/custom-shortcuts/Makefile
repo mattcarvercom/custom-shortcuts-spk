@@ -55,6 +55,7 @@ custom_shortcuts_extra_install:
 	install -m 755 -d $(STAGING_DIR)/etc
 	install -m 644 src/etc/custom-shortcuts.json $(STAGING_DIR)/etc/custom-shortcuts.json
 	install -m 644 src/etc/custom-shortcuts.mustache $(STAGING_DIR)/etc/custom-shortcuts.mustache
+	install -m 755 -d $(STAGING_DIR)/app
 	install -m 644 src/app/custom-shortcuts.js src/app/unavailable.html src/app/unavailable.css src/app/unavailable.js src/app/unavailable-text.js $(STAGING_DIR)/app/
 	# DSM's own texts, one folder per language (enu is the one DSM falls back to)
 	for l in enu chs fre ger ita jpn ptb rus spn; do \
